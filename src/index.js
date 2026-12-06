@@ -174,6 +174,18 @@ export class CallSignalingRoom {
         }
         break;
       }
+
+      case "send-sticker": {
+        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        if (targetWs && msg.sticker) {
+          this.sendToSocket(targetWs, {
+            type: "receive-sticker",
+            fromUserId: senderInfo.userId,
+            sticker: msg.sticker,
+          });
+        }
+        break;
+      }
     }
   }
 }
@@ -200,7 +212,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Messenger Call (Multi-Cam Full Screen)</title>
+  <title>Messenger Call (Auto ID & Sticker)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -229,7 +241,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     .sub { margin: 0 0 18px; font-size: 0.86rem; color: var(--muted); }
     .row { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
     input {
-      flex: 1; min-width: 140px; padding: 11px 14px;
+      flex: 1; min-width: 130px; padding: 11px 14px;
       border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.14);
       background: #0f172a; color: var(--text); font-size: 0.92rem;
     }
@@ -371,7 +383,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     /* Camera Picker & Remote Feeds Strip */
     .cam-picker {
       position: absolute;
-      bottom: 104px;
+      bottom: 156px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
@@ -422,6 +434,54 @@ const HTML_PAGE = `<!DOCTYPE html>
       color: #fff;
     }
 
+    /* Sticker Stage & Bar */
+    .sticker-stage {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 4;
+    }
+    .floating-sticker {
+      position: absolute;
+      bottom: 175px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.6);
+      font-size: 4.2rem;
+      line-height: 1;
+      filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.55));
+      animation: stickerPopFloat 2.2s ease-out forwards;
+    }
+    .sticker-bar {
+      position: absolute;
+      bottom: 104px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(10px);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      z-index: 5;
+    }
+    .sticker-btn {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 50%;
+      background: rgba(51, 65, 85, 0.7);
+      font-size: 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sticker-btn:hover {
+      background: rgba(0, 132, 255, 0.45);
+    }
+
     .bottom-controls {
       position: absolute;
       bottom: 28px;
@@ -435,7 +495,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       padding: 14px 18px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.12);
-      z-index: 3;
+      z-index: 5;
     }
     .ctrl-btn {
       width: 52px;
@@ -462,6 +522,10 @@ const HTML_PAGE = `<!DOCTYPE html>
       height: 58px;
     }
 
+    .camera-hidden {
+      display: none !important;
+    }
+
     @media (max-width: 600px) {
       .pip-card {
         width: 108px;
@@ -478,7 +542,17 @@ const HTML_PAGE = `<!DOCTYPE html>
         left: 14px;
       }
       .cam-picker {
+        bottom: 152px;
+      }
+      .sticker-bar {
         bottom: 96px;
+        gap: 4px;
+        padding: 5px 9px;
+      }
+      .sticker-btn {
+        width: 34px;
+        height: 34px;
+        font-size: 1.1rem;
       }
       .bottom-controls {
         bottom: 20px;
@@ -500,27 +574,47 @@ const HTML_PAGE = `<!DOCTYPE html>
       0% { transform: scale(0.95); opacity: 0.9; }
       100% { transform: scale(1.28); opacity: 0; }
     }
+
+    @keyframes stickerPopFloat {
+      0% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(20px) scale(0.5);
+      }
+      18% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-10px) scale(1.12);
+      }
+      75% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-65px) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(-105px) scale(0.9);
+      }
+    }
   </style>
 </head>
 <body>
   <div class="panel">
-    <h1>Messenger Call (Multi-Cam Full Screen)</h1>
-    <p class="sub">ສະຫຼັບໄດ້ຫຼາຍກ້ອງ ຫຼື ສົ່ງຫຼາຍກ້ອງພ້ອມກັນໄປຫາອີກຝັ່ງ</p>
+    <h1>Messenger Call</h1>
+    <p class="sub">ຈັບເລກລະຫັດຜູ້ໃຊ້ອັດຕະໂນມັດ + ສົ່ງສະຕິກເກີເວລາໂທ</p>
 
     <div class="row">
-      <input id="myIdInput" placeholder="ID ຂອງຂ້ອຍ (ເຊັ່ນ 1001)" value="1001" />
-      <input id="myNameInput" placeholder="ຊື່ສະແດງ" value="ຜູ້ໃຊ້ 1001" />
-      <button class="btn-primary" id="btnRegister">ເຂົ້າລະບົບ</button>
+      <input id="myIdInput" placeholder="ID ອັດຕະໂນມັດ" />
+      <input id="myNameInput" placeholder="ຊື່ສະແດງ" />
+      <button class="btn-gray" id="btnNewId" type="button" title="ສ້າງ ID ໃໝ່">🔄</button>
+      <button class="btn-primary" id="btnRegister" type="button">ເຂົ້າລະບົບ</button>
     </div>
 
     <div class="row">
-      <input id="targetIdInput" placeholder="ID ປາຍທາງ (ເຊັ່ນ 1002)" value="1002" />
-      <button class="btn-green" id="btnCallAudio">📞 ໂທສຽງ</button>
-      <button class="btn-primary" id="btnCallVideo">🎥 ໂທວິດີໂອ</button>
+      <input id="targetIdInput" placeholder="ID ປາຍທາງ (ເຊັ່ນ 1002)" />
+      <button class="btn-green" id="btnCallAudio" type="button">📞 ໂທສຽງ</button>
+      <button class="btn-primary" id="btnCallVideo" type="button">🎥 ໂທວິດີໂອ</button>
     </div>
 
     <div class="row">
-      <button class="btn-gray" id="btnNotiPerm">ອະນຸຍາດ Notification</button>
+      <button class="btn-gray" id="btnNotiPerm" type="button">ອະນຸຍາດ Notification</button>
     </div>
 
     <div class="box" id="onlineList">ຜູ້ໃຊ້ອອນລາຍ: ກຳລັງເຊື່ອມຕໍ່ WebSocket...</div>
@@ -537,11 +631,11 @@ const HTML_PAGE = `<!DOCTYPE html>
       <div class="call-type" id="callType">ກຳລັງໂທເຂົ້າ...</div>
       <div class="call-actions">
         <div>
-          <button class="circle-btn btn-red" id="btnDecline">✕</button>
+          <button class="circle-btn btn-red" id="btnDecline" type="button">✕</button>
           <div>ປະຕິເສດ</div>
         </div>
         <div>
-          <button class="circle-btn btn-green" id="btnAccept">📞</button>
+          <button class="circle-btn btn-green" id="btnAccept" type="button">📞</button>
           <div>ຮັບສາຍ</div>
         </div>
       </div>
@@ -570,16 +664,34 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     <div class="cam-picker" id="camPicker"></div>
 
+    <div class="sticker-stage" id="stickerStage"></div>
+
+    <div class="sticker-bar" id="stickerBar">
+      <button type="button" class="sticker-btn" data-sticker="👋">👋</button>
+      <button type="button" class="sticker-btn" data-sticker="❤️">❤️</button>
+      <button type="button" class="sticker-btn" data-sticker="😂">😂</button>
+      <button type="button" class="sticker-btn" data-sticker="👍">👍</button>
+      <button type="button" class="sticker-btn" data-sticker="🔥">🔥</button>
+      <button type="button" class="sticker-btn" data-sticker="🎉">🎉</button>
+    </div>
+
     <div class="bottom-controls">
-      <button class="ctrl-btn" id="btnToggleMic" title="ປິດ/ເປີດໄມ">🎤</button>
-      <button class="ctrl-btn" id="btnToggleCam" title="ປິດ/ເປີດກ້ອງ">📷</button>
-      <button class="ctrl-btn" id="btnSwitchCam" title="ສະຫຼັບກ້ອງຖັດໄປ">🔄</button>
-      <button class="ctrl-btn" id="btnMultiCam" title="ສົ່ງທຸກກ້ອງພ້ອມກັນ">📡</button>
-      <button class="ctrl-btn hangup" id="btnHangup" title="ວາງສາຍ">📵</button>
+      <button class="ctrl-btn" id="btnToggleMic" type="button" title="ປິດ/ເປີດໄມ">🎤</button>
+      <button class="ctrl-btn" id="btnToggleCam" type="button" title="ປິດ/ເປີດກ້ອງ">📷</button>
+      <button class="ctrl-btn" id="btnSwitchCam" type="button" title="ສະຫຼັບກ້ອງຖັດໄປ">🔄</button>
+      <button class="ctrl-btn" id="btnMultiCam" type="button" title="ສົ່ງທຸກກ້ອງພ້ອມກັນ">📡</button>
+      <button class="ctrl-btn hangup" id="btnHangup" type="button" title="ວາງສາຍ">📵</button>
     </div>
   </div>
 
   <script>
+    // 0 = ເຊື່ອງຟັງຊັນກ້ອງທັງໝົດ, 1 = ເປີດໃຊ້ຟັງຊັນກ້ອງ
+    const CAMERA_MODE = 0;
+    const isCameraEnabled = CAMERA_MODE === 1;
+
+    const STORAGE_ID_KEY = "messenger_call_auto_user_id_v1";
+    const STORAGE_NAME_KEY = "messenger_call_auto_user_name_v1";
+
     const myIdInput = document.getElementById("myIdInput");
     const myNameInput = document.getElementById("myNameInput");
     const targetIdInput = document.getElementById("targetIdInput");
@@ -594,6 +706,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     const fullscreenCall = document.getElementById("fullscreenCall");
     const localVideo = document.getElementById("localVideo");
     const remoteVideo = document.getElementById("remoteVideo");
+    const pipCardEl = document.getElementById("pipCard");
     const audioPlaceholder = document.getElementById("audioPlaceholder");
     const activePeerInitial = document.getElementById("activePeerInitial");
     const activeAudioName = document.getElementById("activeAudioName");
@@ -601,6 +714,8 @@ const HTML_PAGE = `<!DOCTYPE html>
     const callTimerEl = document.getElementById("callTimer");
     const camPickerEl = document.getElementById("camPicker");
     const remoteFeedsBarEl = document.getElementById("remoteFeedsBar");
+    const stickerStage = document.getElementById("stickerStage");
+    const stickerBar = document.getElementById("stickerBar");
 
     const btnToggleMic = document.getElementById("btnToggleMic");
     const btnToggleCam = document.getElementById("btnToggleCam");
@@ -617,8 +732,8 @@ const HTML_PAGE = `<!DOCTYPE html>
     let ws = null;
     let peerConnection = null;
     let localStream = null;
-    let extraStreams = []; // MediaStream ຂອງກ້ອງເພີ່ມເຕີມເວລາສົ່ງຫຼາຍກ້ອງພ້ອມກັນ
-    let remoteVideoStreams = []; // ລາຍການ video stream ທີ່ໄດ້ຮັບຈາກອີກຝັ່ງ
+    let extraStreams = [];
+    let remoteVideoStreams = [];
     let selectedRemoteIdx = 0;
 
     let incomingCallData = null;
@@ -650,6 +765,82 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
+    function generateDeviceNumericId() {
+      const rawInfo = [
+        navigator.platform || "",
+        navigator.language || "",
+        screen.width || 0,
+        screen.height || 0,
+        screen.colorDepth || 0,
+        new Date().getTimezoneOffset(),
+        navigator.hardwareConcurrency || 0,
+        navigator.maxTouchPoints || 0
+      ].join("|");
+
+      let hash = 2166136261;
+      for (let i = 0; i < rawInfo.length; i++) {
+        hash ^= rawInfo.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+
+      const unsigned = hash >>> 0;
+      const numId = 100000 + (unsigned % 89999999);
+      return String(numId);
+    }
+
+    function detectDeviceLabel() {
+      const ua = navigator.userAgent || "";
+      if (/android/i.test(ua)) return "Android";
+      if (/iphone|ipad|ipod/i.test(ua)) return "iPhone/iPad";
+      if (/windows/i.test(ua)) return "Windows";
+      if (/macintosh|mac os x/i.test(ua)) return "Mac";
+      if (/linux/i.test(ua)) return "Linux";
+      return "Device";
+    }
+
+    function initAutoUserId(forceNew = false) {
+      let savedId = localStorage.getItem(STORAGE_ID_KEY);
+      if (!savedId || forceNew) {
+        savedId = generateDeviceNumericId();
+        if (forceNew) {
+          const randSuffix = Math.floor(10 + Math.random() * 89);
+          savedId = String(Number(savedId) + randSuffix).slice(0, 8);
+        }
+        localStorage.setItem(STORAGE_ID_KEY, savedId);
+      }
+      myIdInput.value = savedId;
+
+      let savedName = localStorage.getItem(STORAGE_NAME_KEY);
+      if (!savedName || forceNew) {
+        savedName = detectDeviceLabel() + " " + savedId.slice(-4);
+        localStorage.setItem(STORAGE_NAME_KEY, savedName);
+      }
+      myNameInput.value = savedName;
+    }
+
+    function applyCameraVisibility() {
+      const camControls = [
+        btnToggleCam,
+        btnSwitchCam,
+        btnMultiCam,
+        camPickerEl,
+        remoteFeedsBarEl,
+        pipCardEl
+      ];
+
+      camControls.forEach((el) => {
+        if (!el) return;
+        el.classList.toggle("camera-hidden", !isCameraEnabled);
+      });
+
+      if (!isCameraEnabled) {
+        remoteVideo.classList.add("camera-hidden");
+        audioPlaceholder.classList.remove("hidden");
+      } else {
+        remoteVideo.classList.remove("camera-hidden");
+      }
+    }
+
     function updateLocalMirror() {
       localVideo.style.transform = facingMode === "user" ? "scaleX(-1)" : "scaleX(1)";
     }
@@ -676,17 +867,55 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function openFullScreenCall(peerLabel, isVideo) {
       currentPeerLabel = peerLabel || "ຜູ້ສົນທະນາ";
-      currentIsVideo = Boolean(isVideo);
+      currentIsVideo = Boolean(isVideo) && isCameraEnabled;
       activePeerTitle.textContent = currentPeerLabel;
       activeAudioName.textContent = currentPeerLabel;
       activePeerInitial.textContent = currentPeerLabel.trim().charAt(0).toUpperCase() || "U";
-      const hasRemoteVideo = remoteVideoStreams.length > 0;
+      const hasRemoteVideo = isCameraEnabled && remoteVideoStreams.length > 0;
       audioPlaceholder.classList.toggle("hidden", currentIsVideo || hasRemoteVideo);
       fullscreenCall.classList.add("active");
+      applyCameraVisibility();
       startCallTimer();
-      renderCameraPicker();
-      renderRemoteFeedsBar();
+      if (isCameraEnabled) {
+        renderCameraPicker();
+        renderRemoteFeedsBar();
+      }
     }
+
+    function spawnSticker(emoji, fromLabel = "") {
+      if (!stickerStage || !emoji) return;
+      const el = document.createElement("div");
+      el.className = "floating-sticker";
+      const randomOffset = Math.floor(Math.random() * 120) - 60;
+      el.style.marginLeft = randomOffset + "px";
+      el.textContent = emoji;
+      if (fromLabel) {
+        el.title = fromLabel;
+      }
+      stickerStage.appendChild(el);
+
+      setTimeout(() => {
+        el.remove();
+      }, 2250);
+    }
+
+    function sendSticker(emoji) {
+      if (!emoji) return;
+      spawnSticker(emoji, "ຂ້ອຍ");
+      if (currentPeerId) {
+        sendSignal({
+          type: "send-sticker",
+          toUserId: currentPeerId,
+          sticker: emoji
+        });
+      }
+    }
+
+    stickerBar.querySelectorAll(".sticker-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendSticker(btn.getAttribute("data-sticker"));
+      });
+    });
 
     function playRingToneOnce() {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -737,6 +966,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     async function renderCameraPicker() {
       camPickerEl.innerHTML = "";
+      if (!isCameraEnabled) return;
       try {
         const devices = await getVideoDevices();
         if (!devices.length) return;
@@ -755,7 +985,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function renderRemoteFeedsBar() {
       remoteFeedsBarEl.innerHTML = "";
-      if (remoteVideoStreams.length <= 1) return;
+      if (!isCameraEnabled || remoteVideoStreams.length <= 1) return;
 
       remoteVideoStreams.forEach((st, idx) => {
         const btn = document.createElement("button");
@@ -775,11 +1005,12 @@ const HTML_PAGE = `<!DOCTYPE html>
     async function setupLocalMedia(wantVideo) {
       if (localStream) return localStream;
 
+      const useVideo = Boolean(wantVideo) && isCameraEnabled;
       let stream = null;
       let actualVideo = false;
       facingMode = "user";
 
-      if (wantVideo) {
+      if (useVideo) {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: true,
@@ -800,9 +1031,9 @@ const HTML_PAGE = `<!DOCTYPE html>
       localVideo.srcObject = localStream;
 
       const firstVideoTrack = localStream.getVideoTracks()[0];
-      if (firstVideoTrack && firstVideoTrack.getSettings) {
-        currentDeviceId = firstVideoTrack.getSettings().deviceId || null;
-      }
+      currentDeviceId = firstVideoTrack && firstVideoTrack.getSettings
+        ? (firstVideoTrack.getSettings().deviceId || null)
+        : null;
 
       updateLocalMirror();
       micMuted = false;
@@ -812,12 +1043,15 @@ const HTML_PAGE = `<!DOCTYPE html>
       btnToggleCam.classList.toggle("muted", !actualVideo);
       btnToggleCam.textContent = actualVideo ? "📷" : "🚫";
 
-      await renderCameraPicker();
+      if (isCameraEnabled) {
+        await renderCameraPicker();
+      }
+      applyCameraVisibility();
       return localStream;
     }
 
     async function selectSpecificCamera(targetDeviceId, camLabel = "") {
-      if (switchingCam || !localStream) return;
+      if (!isCameraEnabled || switchingCam || !localStream) return;
       switchingCam = true;
 
       try {
@@ -867,7 +1101,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     async function switchCamera() {
-      if (switchingCam || !localStream) return;
+      if (!isCameraEnabled || switchingCam || !localStream) return;
       try {
         const videoDevices = await getVideoDevices();
         if (videoDevices.length > 1) {
@@ -878,7 +1112,6 @@ const HTML_PAGE = `<!DOCTYPE html>
         }
       } catch (_) {}
 
-      // Fallback ກໍລະນີເລືອກ deviceId ບໍ່ໄດ້ ໃຫ້ສະຫຼັບ facingMode
       switchingCam = true;
       try {
         const nextFacing = facingMode === "user" ? "environment" : "user";
@@ -916,7 +1149,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     async function toggleSendAllCameras() {
-      if (!peerConnection || !currentPeerId) {
+      if (!isCameraEnabled || !peerConnection || !currentPeerId) {
         setStatus("ຕ້ອງຢູ່ໃນສາຍກ່ອນຈຶ່ງສົ່ງຫຼາຍກ້ອງພ້ອມກັນໄດ້");
         return;
       }
@@ -975,7 +1208,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     function registerRemoteStream(stream) {
-      if (!stream) return;
+      if (!stream || !isCameraEnabled) return;
       const hasVideo = stream.getVideoTracks().length > 0;
       if (!hasVideo) return;
 
@@ -1039,9 +1272,10 @@ const HTML_PAGE = `<!DOCTYPE html>
       multiCamEnabled = false;
       btnMultiCam.classList.remove("multi-active");
 
+      if (stickerStage) stickerStage.innerHTML = "";
       callOverlay.classList.remove("active");
       fullscreenCall.classList.remove("active");
-      document.title = "Messenger Call (Multi-Cam Full Screen)";
+      document.title = "Messenger Call (Auto ID & Sticker)";
 
       if (notifyPeer && currentPeerId) {
         sendSignal({ type: "hangup-call", toUserId: currentPeerId });
@@ -1090,7 +1324,9 @@ const HTML_PAGE = `<!DOCTYPE html>
           currentPeerId = msg.fromUserId;
           callerNameEl.textContent = msg.callerName + " (" + msg.fromUserId + ")";
           callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0).toUpperCase();
-          callTypeEl.textContent = msg.isVideo ? "ກຳລັງໂທວິດີໂອເຂົ້າ..." : "ກຳລັງໂທສຽງເຂົ້າ...";
+          callTypeEl.textContent = (msg.isVideo && isCameraEnabled)
+            ? "ກຳລັງໂທວິດີໂອເຂົ້າ..."
+            : "ກຳລັງໂທສຽງເຂົ້າ...";
           callOverlay.classList.add("active");
           document.title = "📞 ສາຍເຂົ້າຈາກ " + msg.callerName + "!";
           setStatus("ມີສາຍໂທເຂົ້າຈາກ " + msg.callerName);
@@ -1101,7 +1337,7 @@ const HTML_PAGE = `<!DOCTYPE html>
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
             await flushPendingCandidates();
             openFullScreenCall("ID: " + currentPeerId, currentIsVideo);
-            setStatus("ປາຍທາງຮັບສາຍແລ້ວ! ກຳລັງສົນທະນາເຕັມຈໍ");
+            setStatus("ປາຍທາງຮັບສາຍແລ້ວ! ກຳລັງສົນທະນາ");
           }
         } else if (msg.type === "renegotiate-offer") {
           if (peerConnection && msg.offer) {
@@ -1118,6 +1354,8 @@ const HTML_PAGE = `<!DOCTYPE html>
           if (peerConnection && msg.answer) {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
           }
+        } else if (msg.type === "receive-sticker") {
+          spawnSticker(msg.sticker, "ID: " + msg.fromUserId);
         } else if (msg.type === "call-declined") {
           cleanupCall(false);
           setStatus("ປາຍທາງປະຕິເສດສາຍ");
@@ -1138,7 +1376,24 @@ const HTML_PAGE = `<!DOCTYPE html>
       };
     }
 
+    initAutoUserId(false);
+    applyCameraVisibility();
     connectWebSocket();
+
+    myIdInput.addEventListener("change", () => {
+      const val = myIdInput.value.trim();
+      if (val) localStorage.setItem(STORAGE_ID_KEY, val);
+    });
+
+    myNameInput.addEventListener("change", () => {
+      const val = myNameInput.value.trim();
+      if (val) localStorage.setItem(STORAGE_NAME_KEY, val);
+    });
+
+    document.getElementById("btnNewId").addEventListener("click", () => {
+      initAutoUserId(true);
+      setStatus("ສ້າງ ID ໃໝ່ແລ້ວ: " + myIdInput.value + " — ກົດ ເຂົ້າລະບົບ ເພື່ອອັບເດດ");
+    });
 
     document.getElementById("btnRegister").addEventListener("click", () => {
       const id = myIdInput.value.trim();
@@ -1156,17 +1411,18 @@ const HTML_PAGE = `<!DOCTYPE html>
       const toUserId = targetIdInput.value.trim();
       if (!toUserId) return alert("ກະລຸນາໃສ່ ID ປາຍທາງ");
       try {
-        await setupLocalMedia(isVideo);
+        const useVideo = Boolean(isVideo) && isCameraEnabled;
+        await setupLocalMedia(useVideo);
         const pc = createPeerConnection(toUserId);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
 
-        currentIsVideo = isVideo;
+        currentIsVideo = useVideo;
         sendSignal({
           type: "call-user",
           toUserId: toUserId,
           callerName: myNameInput.value.trim() || ("ID: " + myIdInput.value.trim()),
-          isVideo: isVideo,
+          isVideo: useVideo,
           offer: offer
         });
         setStatus("ກຳລັງໂທຫາ ID " + toUserId + "...");
@@ -1194,7 +1450,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     });
 
     btnToggleCam.addEventListener("click", () => {
-      if (!localStream) return;
+      if (!isCameraEnabled || !localStream) return;
       const videoTrack = localStream.getVideoTracks()[0];
       if (!videoTrack) {
         setStatus("ອຸປະກອນນີ້ບໍ່ມີກ້ອງວິດີໂອ");
@@ -1213,10 +1469,11 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (!incomingCallData) return;
       stopRinging();
       callOverlay.classList.remove("active");
-      document.title = "Messenger Call (Multi-Cam Full Screen)";
+      document.title = "Messenger Call (Auto ID & Sticker)";
 
       try {
-        await setupLocalMedia(incomingCallData.isVideo);
+        const useVideo = Boolean(incomingCallData.isVideo) && isCameraEnabled;
+        await setupLocalMedia(useVideo);
         const pc = createPeerConnection(incomingCallData.fromUserId);
         await pc.setRemoteDescription(new RTCSessionDescription(incomingCallData.offer));
         await flushPendingCandidates();
@@ -1229,8 +1486,8 @@ const HTML_PAGE = `<!DOCTYPE html>
           answer: answer
         });
 
-        openFullScreenCall(incomingCallData.callerName, incomingCallData.isVideo);
-        setStatus("ກຳລັງສົນທະນາເຕັມຈໍກັບ " + incomingCallData.callerName);
+        openFullScreenCall(incomingCallData.callerName, useVideo);
+        setStatus("ກຳລັງສົນທະນາກັບ " + incomingCallData.callerName);
       } catch (err) {
         setStatus("ຮັບສາຍບໍ່ສຳເລັດ: " + err.message);
       }
