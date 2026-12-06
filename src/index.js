@@ -690,6 +690,9 @@ const HTML_PAGE = `<!DOCTYPE html>
     const CAMERA_MODE = 1;
     const isCameraEnabled = CAMERA_MODE === 1;
 
+    // ເຊື່ອງທັງ camera 1 ແລະ camera 0 ໃນແຖບເລືອກກ້ອງ
+    const HIDDEN_CAMERA_NAMES = ["camera 1", "camera 0"];
+
     const STORAGE_ID_KEY = "messenger_call_auto_user_id_v1";
     const STORAGE_NAME_KEY = "messenger_call_auto_user_name_v1";
 
@@ -827,7 +830,6 @@ const HTML_PAGE = `<!DOCTYPE html>
         btnToggleCam,
         btnSwitchCam,
         btnMultiCam,
-        camPickerEl,
         remoteFeedsBarEl,
         pipCardEl
       ];
@@ -838,10 +840,12 @@ const HTML_PAGE = `<!DOCTYPE html>
       });
 
       if (!isCameraEnabled) {
+        camPickerEl.classList.add("camera-hidden");
         remoteVideo.classList.add("camera-hidden");
         audioPlaceholder.classList.remove("hidden");
       } else {
         remoteVideo.classList.remove("camera-hidden");
+        camPickerEl.classList.toggle("camera-hidden", camPickerEl.children.length === 0);
       }
     }
 
@@ -878,12 +882,12 @@ const HTML_PAGE = `<!DOCTYPE html>
       const hasRemoteVideo = isCameraEnabled && remoteVideoStreams.length > 0;
       audioPlaceholder.classList.toggle("hidden", currentIsVideo || hasRemoteVideo);
       fullscreenCall.classList.add("active");
-      applyCameraVisibility();
       startCallTimer();
       if (isCameraEnabled) {
         renderCameraPicker();
         renderRemoteFeedsBar();
       }
+      applyCameraVisibility();
     }
 
     function spawnSticker(emoji, fromLabel = "") {
@@ -970,21 +974,30 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     async function renderCameraPicker() {
       camPickerEl.innerHTML = "";
-      if (!isCameraEnabled) return;
+      if (!isCameraEnabled) {
+        camPickerEl.classList.add("camera-hidden");
+        return;
+      }
       try {
         const devices = await getVideoDevices();
-        if (!devices.length) return;
-
         devices.forEach((dev, idx) => {
+          const fullLabel = dev.label || ("ກ້ອງ " + (idx + 1));
+          const shouldHide = HIDDEN_CAMERA_NAMES.some((hiddenName) =>
+            fullLabel.toLowerCase().includes(hiddenName.toLowerCase())
+          );
+          if (shouldHide) return;
+
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "cam-chip" + (dev.deviceId === currentDeviceId ? " active" : "");
-          const label = dev.label ? dev.label.slice(0, 18) : ("ກ້ອງ " + (idx + 1));
+          const label = fullLabel.slice(0, 18);
           btn.textContent = label;
           btn.addEventListener("click", () => selectSpecificCamera(dev.deviceId, label));
           camPickerEl.appendChild(btn);
         });
       } catch (_) {}
+
+      camPickerEl.classList.toggle("camera-hidden", camPickerEl.children.length === 0);
     }
 
     function renderRemoteFeedsBar() {
