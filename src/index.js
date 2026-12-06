@@ -16,7 +16,7 @@ export class CallSignalingRoom {
     const [client, server] = Object.values(pair);
 
     server.accept();
-    this.clients.set(server, { socket: server, userId: null, deviceType: "desktop" });
+    this.clients.set(server, { socket: server, userId: null });
 
     server.addEventListener("message", (event) => {
       this.handleMessage(server, event.data);
@@ -25,11 +25,9 @@ export class CallSignalingRoom {
     const cleanup = () => {
       const info = this.clients.get(server);
       if (info && info.userId) {
-        const entry = this.onlineUsers.get(info.userId);
-        if (entry && entry.socket === server) {
+        if (this.onlineUsers.get(info.userId) === server) {
           this.onlineUsers.delete(info.userId);
         }
-        this.broadcastOnlineUsers();
       }
       this.clients.delete(server);
     };
@@ -51,21 +49,13 @@ export class CallSignalingRoom {
     } catch (_) {}
   }
 
-  broadcastOnlineUsers() {
-    const users = [];
-    for (const [id, info] of this.onlineUsers.entries()) {
-      if (info.deviceType !== "android") {
-        users.push(id);
-      }
-    }
-    for (const { socket } of this.clients.values()) {
-      this.sendToSocket(socket, { type: "online-users", users });
-    }
+  sendSelfOnlineUser(ws, userId) {
+    if (!userId) return;
+    this.sendToSocket(ws, { type: "online-users", users: [userId] });
   }
 
   getTargetSocket(userId) {
-    const entry = this.onlineUsers.get(String(userId || "").trim());
-    return entry ? entry.socket : null;
+    return this.onlineUsers.get(String(userId || "").trim()) || null;
   }
 
   handleMessage(senderWs, rawData) {
@@ -84,32 +74,21 @@ export class CallSignalingRoom {
         const cleanId = String(msg.userId || "").trim();
         if (!cleanId) return;
 
-        const oldEntry = this.onlineUsers.get(cleanId);
-        if (oldEntry && oldEntry.socket && oldEntry.socket !== senderWs) {
-          try { oldEntry.socket.close(1000, "Replaced by new session"); } catch (_) {}
+        const oldWs = this.onlineUsers.get(cleanId);
+        if (oldWs && oldWs !== senderWs) {
+          try { oldWs.close(1000, "Replaced by new session"); } catch (_) {}
         }
 
-        const cleanDevice = String(msg.deviceType || "desktop").toLowerCase();
         senderInfo.userId = cleanId;
-        senderInfo.deviceType = cleanDevice;
-        this.onlineUsers.set(cleanId, { socket: senderWs, deviceType: cleanDevice });
+        this.onlineUsers.set(cleanId, senderWs);
         this.sendToSocket(senderWs, { type: "registered", userId: cleanId });
-        this.broadcastOnlineUsers();
+        this.sendSelfOnlineUser(senderWs, cleanId);
         break;
       }
 
       case "call-user": {
-        if (senderInfo.deviceType === "android") {
-          this.sendToSocket(senderWs, {
-            type: "call-error",
-            message: "ອຸປະກອນນີ້ຖືກຈຳກັດການໂທ",
-          });
-          return;
-        }
-
-        const targetId = String(msg.toUserId || "").trim();
-        const targetEntry = this.onlineUsers.get(targetId);
-        if (!targetEntry || !targetEntry.socket || targetEntry.deviceType === "android") {
+        const targetWs = this.getTargetSocket(msg.toUserId);
+        if (!targetWs) {
           this.sendToSocket(senderWs, {
             type: "call-error",
             message: "ຜູ້ໃຊ້ປາຍທາງບໍ່ໄດ້ອອນລາຍ ຫຼື ບໍ່ພົບ ID",
@@ -117,7 +96,7 @@ export class CallSignalingRoom {
           return;
         }
 
-        this.sendToSocket(targetEntry.socket, {
+        this.sendToSocket(targetWs, {
           type: "incoming-call",
           fromUserId: senderInfo.userId,
           callerName: msg.callerName || ("ID: " + senderInfo.userId),
@@ -620,7 +599,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <body>
   <div class="panel">
     <h1>Messenger Call</h1>
-    <p class="sub">ຈັບ ID ອັດຕະໂນມັດ + ສະຕິກເກີເວລາໂທ + ເຊື່ອງເຄື່ອງ Android</p>
+    <p class="sub">1 ເຄື່ອງກົດເຂົ້າລະບົບ ສະແດງຜູ້ອອນລາຍຢູສເຊີດຽວ + ສະຕິກເກີເວລາໂທ</p>
 
     <div class="row">
       <input id="myIdInput" placeholder="ID ອັດຕະໂນມັດ" />
@@ -639,7 +618,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       <button class="btn-gray" id="btnNotiPerm" type="button">ອະນຸຍາດ Notification</button>
     </div>
 
-    <div class="box" id="onlineList">ຜູ້ໃຊ້ອອນລາຍ: ກຳລັງເຊື່ອມຕໍ່ WebSocket...</div>
+    <div class="box" id="onlineList">ຜູ້ໃຊ້ອອນລາຍ: ຍັງບໍ່ໄດ້ເຂົ້າລະບົບ</div>
     <div class="box" id="statusBox">ສະຖານະ: ກຳລັງເຊື່ອມຕໍ່ /ws</div>
   </div>
 
@@ -752,6 +731,9 @@ const HTML_PAGE = `<!DOCTYPE html>
     };
 
     let ws = null;
+    let isRegistered = false;
+    let registeredUserId = null;
+
     let peerConnection = null;
     let localStream = null;
     let extraStreams = [];
@@ -787,13 +769,6 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
-    function getDeviceType() {
-      const ua = navigator.userAgent || "";
-      if (/android/i.test(ua)) return "android";
-      if (/iphone|ipad|ipod/i.test(ua)) return "ios";
-      return "desktop";
-    }
-
     function generateDeviceNumericId() {
       const rawInfo = [
         navigator.platform || "",
@@ -818,10 +793,9 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     function detectDeviceLabel() {
-      const t = getDeviceType();
-      if (t === "android") return "Android";
-      if (t === "ios") return "iPhone/iPad";
       const ua = navigator.userAgent || "";
+      if (/android/i.test(ua)) return "Android";
+      if (/iphone|ipad|ipod/i.test(ua)) return "iPhone/iPad";
       if (/windows/i.test(ua)) return "Windows";
       if (/macintosh|mac os x/i.test(ua)) return "Mac";
       if (/linux/i.test(ua)) return "Linux";
@@ -1343,9 +1317,19 @@ const HTML_PAGE = `<!DOCTYPE html>
         const msg = JSON.parse(event.data);
 
         if (msg.type === "registered") {
+          isRegistered = true;
+          registeredUserId = msg.userId;
+          onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + msg.userId;
           setStatus("ເຂົ້າລະບົບສຳເລັດດ້ວຍ ID: " + msg.userId);
         } else if (msg.type === "online-users") {
-          onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + (msg.users.length ? msg.users.join(", ") : "ບໍ່ມີ");
+          if (!isRegistered || !registeredUserId) {
+            onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: ຍັງບໍ່ໄດ້ເຂົ້າລະບົບ";
+          } else {
+            const selfOnly = Array.isArray(msg.users) && msg.users.includes(registeredUserId)
+              ? [registeredUserId]
+              : [registeredUserId];
+            onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + selfOnly.join(", ");
+          }
         } else if (msg.type === "call-error") {
           cleanupCall(false);
           setStatus(msg.message);
@@ -1430,8 +1414,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (!id) return;
       sendSignal({
         type: "register",
-        userId: id,
-        deviceType: getDeviceType()
+        userId: id
       });
     });
 
