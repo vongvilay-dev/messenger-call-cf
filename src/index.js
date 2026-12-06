@@ -229,6 +229,23 @@ export class CallSignalingRoom {
         }
         break;
       }
+
+      case "room-chat": {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        const text = String(msg.text || "").trim();
+        const sticker = String(msg.sticker || "").trim();
+        if (targetEntry && targetEntry.socket && (text || sticker)) {
+          this.sendToSocket(targetEntry.socket, {
+            type: "room-chat",
+            fromUserId: senderInfo.userId,
+            senderName: msg.senderName || ("ID: " + senderInfo.userId),
+            text,
+            sticker,
+            timestamp: msg.timestamp || Date.now(),
+          });
+        }
+        break;
+      }
     }
   }
 }
@@ -530,6 +547,162 @@ const HTML_PAGE = `<!DOCTYPE html>
       background: rgba(0, 132, 255, 0.45);
     }
 
+    /* Call Chat Drawer with 80 Stickers & Persistent History */
+    .call-chat-drawer {
+      position: fixed;
+      right: 16px;
+      bottom: 104px;
+      width: min(370px, calc(100vw - 32px));
+      height: min(470px, 64vh);
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 20px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 10001;
+    }
+    .call-chat-drawer.open {
+      display: flex;
+    }
+    .chat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(30, 41, 59, 0.92);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      gap: 8px;
+    }
+    .chat-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chat-header-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .chat-mini-btn {
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      background: #334155;
+      color: #f8fafc;
+    }
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .chat-msg {
+      max-width: 82%;
+      padding: 8px 11px;
+      border-radius: 14px;
+      font-size: 0.86rem;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .chat-msg.mine {
+      align-self: flex-end;
+      background: var(--primary);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .chat-msg.theirs {
+      align-self: flex-start;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom-left-radius: 4px;
+    }
+    .chat-msg-sticker {
+      font-size: 2.3rem;
+      line-height: 1.1;
+      display: block;
+    }
+    .chat-msg-meta {
+      font-size: 0.68rem;
+      opacity: 0.72;
+      margin-top: 3px;
+      text-align: right;
+    }
+    .sticker-80-panel {
+      display: none;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+      max-height: 150px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      background: rgba(2, 6, 23, 0.92);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .sticker-80-panel.open {
+      display: grid;
+    }
+    .sticker-80-item {
+      padding: 4px 0;
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.75);
+      font-size: 1.2rem;
+      line-height: 1.2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sticker-80-item:hover {
+      background: rgba(0, 132, 255, 0.45);
+    }
+    .chat-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px;
+      background: rgba(30, 41, 59, 0.92);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .chat-input-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+      border-radius: 10px;
+    }
+    .chat-send-btn {
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      background: var(--primary);
+      color: #fff;
+    }
+    .chat-badge {
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--decline);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .chat-badge.show {
+      display: flex;
+    }
+
     .bottom-controls {
       position: absolute;
       bottom: 28px;
@@ -537,22 +710,23 @@ const HTML_PAGE = `<!DOCTYPE html>
       transform: translateX(-50%);
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       background: rgba(15, 23, 42, 0.78);
       backdrop-filter: blur(12px);
-      padding: 14px 18px;
+      padding: 14px 16px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       z-index: 5;
     }
     .ctrl-btn {
-      width: 52px;
-      height: 52px;
+      position: relative;
+      width: 50px;
+      height: 50px;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.2rem;
+      font-size: 1.18rem;
       color: #fff;
       background: rgba(51, 65, 85, 0.9);
     }
@@ -566,8 +740,8 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
     .ctrl-btn.hangup {
       background: var(--decline);
-      width: 58px;
-      height: 58px;
+      width: 56px;
+      height: 56px;
     }
 
     .camera-hidden {
@@ -602,19 +776,28 @@ const HTML_PAGE = `<!DOCTYPE html>
         height: 34px;
         font-size: 1.1rem;
       }
+      .call-chat-drawer {
+        right: 10px;
+        bottom: 96px;
+        width: calc(100vw - 20px);
+        height: min(430px, 58vh);
+      }
+      .sticker-80-panel {
+        grid-template-columns: repeat(6, 1fr);
+      }
       .bottom-controls {
         bottom: 20px;
-        gap: 9px;
-        padding: 12px 14px;
+        gap: 7px;
+        padding: 11px 12px;
       }
       .ctrl-btn {
-        width: 46px;
-        height: 46px;
-        font-size: 1.1rem;
+        width: 44px;
+        height: 44px;
+        font-size: 1.05rem;
       }
       .ctrl-btn.hangup {
-        width: 52px;
-        height: 52px;
+        width: 50px;
+        height: 50px;
       }
     }
 
@@ -646,7 +829,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <body>
   <div class="panel">
     <h1>Messenger Call</h1>
-    <p class="sub">1 ເຄື່ອງ 1 ID ຄົງທີ່ + ແຈ້ງສາຍບໍ່ຫວ່າງເວລາລົມສາຍ</p>
+    <p class="sub">1 ເຄື່ອງ 1 ID ຄົງທີ່ + ແຈ້ງສາຍບໍ່ຫວ່າງ + ຫ້ອງແຊັດ 80 ສະຕິກເກີ & ບັນທຶກແຊັດ</p>
 
     <div class="row">
       <input id="myIdInput" placeholder="ID ຂອງເຄື່ອງ" readonly />
@@ -722,11 +905,36 @@ const HTML_PAGE = `<!DOCTYPE html>
       <button type="button" class="sticker-btn" data-sticker="🎉">🎉</button>
     </div>
 
+    <!-- Call Chat Drawer -->
+    <div class="call-chat-drawer" id="callChatDrawer">
+      <div class="chat-header">
+        <div class="chat-title" id="chatRoomTitle">ຫ້ອງແຊັດໃນສາຍ</div>
+        <div class="chat-header-actions">
+          <button type="button" class="chat-mini-btn" id="btnToggle80Stickers" title="ສະຕິກເກີ 80 ອັນ">80 ສະຕິກເກີ</button>
+          <button type="button" class="chat-mini-btn" id="btnClearRoomChat" title="ລຶບແຊັດຫ້ອງນີ້">ລຶບ</button>
+          <button type="button" class="chat-mini-btn" id="btnCloseRoomChat" title="ປິດແຊັດ">✕</button>
+        </div>
+      </div>
+
+      <div class="chat-messages" id="chatMessages"></div>
+
+      <div class="sticker-80-panel" id="sticker80Panel"></div>
+
+      <div class="chat-input-row">
+        <input id="chatTextInput" type="text" placeholder="ພິມຂໍ້ຄວາມ..." autocomplete="off" />
+        <button type="button" class="chat-send-btn" id="btnSendRoomChat">ສົ່ງ</button>
+      </div>
+    </div>
+
     <div class="bottom-controls">
       <button class="ctrl-btn" id="btnToggleMic" type="button" title="ປິດ/ເປີດໄມ">🎤</button>
       <button class="ctrl-btn" id="btnToggleCam" type="button" title="ປິດ/ເປີດກ້ອງ">📷</button>
       <button class="ctrl-btn" id="btnSwitchCam" type="button" title="ສະຫຼັບກ້ອງຖັດໄປ">🔄</button>
       <button class="ctrl-btn" id="btnMultiCam" type="button" title="ສົ່ງທຸກກ້ອງພ້ອມກັນ">📡</button>
+      <button class="ctrl-btn" id="btnOpenRoomChat" type="button" title="ຫ້ອງແຊັດ">
+        💬
+        <span class="chat-badge" id="chatUnreadBadge">0</span>
+      </button>
       <button class="ctrl-btn hangup" id="btnHangup" type="button" title="ວາງສາຍ">📵</button>
     </div>
   </div>
@@ -739,8 +947,23 @@ const HTML_PAGE = `<!DOCTYPE html>
     // ເຊື່ອງທັງ camera 1 ແລະ camera 0 ໃນແຖບເລືອກກ້ອງ
     const HIDDEN_CAMERA_NAMES = ["camera 1", "camera 0"];
 
+    // 80 ສະຕິກເກີສຳລັບຫ້ອງແຊັດ
+    const STICKERS_80 = [
+      "😀","😃","😄","😁","😆","😅","🤣","😂",
+      "🙂","🙃","😉","😊","😇","🥰","😍","🤩",
+      "😘","😗","😚","😙","😋","😛","😜","🤪",
+      "😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨",
+      "😐","😑","😶","😏","😒","🙄","😬","🤥",
+      "😌","😔","😪","🤤","😴","😷","🤒","🤕",
+      "🤢","🤮","🤧","🥵","🥶","🥴","😵","🤯",
+      "🤠","🥳","😎","🤓","🧐","😕","😟","🙁",
+      "👋","🤚","🖐️","✋","🖖","👌","🤏","✌️",
+      "🤞","🤟","🤘","🤙","👍","👎","❤️","🔥"
+    ];
+
     const STORAGE_ID_KEY = "messenger_call_locked_device_id_v1";
     const STORAGE_NAME_KEY = "messenger_call_auto_user_name_v1";
+    const STORAGE_CHAT_PREFIX = "messenger_call_room_chat_v1_";
 
     const myIdInput = document.getElementById("myIdInput");
     const myNameInput = document.getElementById("myNameInput");
@@ -766,6 +989,18 @@ const HTML_PAGE = `<!DOCTYPE html>
     const remoteFeedsBarEl = document.getElementById("remoteFeedsBar");
     const stickerStage = document.getElementById("stickerStage");
     const stickerBar = document.getElementById("stickerBar");
+
+    const callChatDrawer = document.getElementById("callChatDrawer");
+    const chatRoomTitle = document.getElementById("chatRoomTitle");
+    const chatMessagesEl = document.getElementById("chatMessages");
+    const sticker80Panel = document.getElementById("sticker80Panel");
+    const chatTextInput = document.getElementById("chatTextInput");
+    const chatUnreadBadge = document.getElementById("chatUnreadBadge");
+    const btnOpenRoomChat = document.getElementById("btnOpenRoomChat");
+    const btnCloseRoomChat = document.getElementById("btnCloseRoomChat");
+    const btnToggle80Stickers = document.getElementById("btnToggle80Stickers");
+    const btnClearRoomChat = document.getElementById("btnClearRoomChat");
+    const btnSendRoomChat = document.getElementById("btnSendRoomChat");
 
     const btnToggleMic = document.getElementById("btnToggleMic");
     const btnToggleCam = document.getElementById("btnToggleCam");
@@ -807,6 +1042,9 @@ const HTML_PAGE = `<!DOCTYPE html>
     let currentDeviceId = null;
     let switchingCam = false;
     let multiCamEnabled = false;
+
+    let chatDrawerOpen = false;
+    let unreadChatCount = 0;
 
     function setStatus(msg) {
       statusBox.textContent = "ສະຖານະ: " + msg;
@@ -885,6 +1123,145 @@ const HTML_PAGE = `<!DOCTYPE html>
       myNameInput.value = savedName;
     }
 
+    /* ================= Room Chat + 80 Stickers + Persistent Storage ================= */
+    function getRoomStorageKey(peerId = currentPeerId) {
+      const me = registeredUserId || myIdInput.value.trim() || "me";
+      const other = String(peerId || targetIdInput.value.trim() || "general").trim();
+      const pair = [me, other].sort().join("_");
+      return STORAGE_CHAT_PREFIX + pair;
+    }
+
+    function loadRoomMessages(peerId = currentPeerId) {
+      try {
+        const raw = localStorage.getItem(getRoomStorageKey(peerId));
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveRoomMessage(msgObj, peerId = currentPeerId) {
+      try {
+        const key = getRoomStorageKey(peerId);
+        const list = loadRoomMessages(peerId);
+        list.push(msgObj);
+        localStorage.setItem(key, JSON.stringify(list));
+      } catch (_) {}
+    }
+
+    function formatTimeShort(ts) {
+      const d = new Date(ts || Date.now());
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return hh + ":" + mm;
+    }
+
+    function appendChatBubble(msgObj, shouldScroll = true) {
+      if (!chatMessagesEl || !msgObj) return;
+      const item = document.createElement("div");
+      item.className = "chat-msg " + (msgObj.isMine ? "mine" : "theirs");
+
+      if (msgObj.sticker) {
+        const stSpan = document.createElement("span");
+        stSpan.className = "chat-msg-sticker";
+        stSpan.textContent = msgObj.sticker;
+        item.appendChild(stSpan);
+      }
+      if (msgObj.text) {
+        const txtSpan = document.createElement("div");
+        txtSpan.textContent = msgObj.text;
+        item.appendChild(txtSpan);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "chat-msg-meta";
+      meta.textContent = (msgObj.isMine ? "ຂ້ອຍ" : (msgObj.senderName || "ໝູ່")) + " • " + formatTimeShort(msgObj.timestamp);
+      item.appendChild(meta);
+
+      chatMessagesEl.appendChild(item);
+      if (shouldScroll) {
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+    }
+
+    function renderRoomChatHistory(peerId = currentPeerId) {
+      chatMessagesEl.innerHTML = "";
+      chatRoomTitle.textContent = "ຫ້ອງແຊັດ • " + (peerId ? ("ID " + peerId) : "ລໍຖ້າສາຍ");
+      const history = loadRoomMessages(peerId);
+      history.forEach((m) => appendChatBubble(m, false));
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    function updateUnreadBadge() {
+      if (unreadChatCount > 0 && !chatDrawerOpen) {
+        chatUnreadBadge.textContent = unreadChatCount > 99 ? "99+" : String(unreadChatCount);
+        chatUnreadBadge.classList.add("show");
+      } else {
+        chatUnreadBadge.textContent = "0";
+        chatUnreadBadge.classList.remove("show");
+      }
+    }
+
+    function setChatDrawerOpen(open) {
+      chatDrawerOpen = Boolean(open);
+      callChatDrawer.classList.toggle("open", chatDrawerOpen);
+      if (chatDrawerOpen) {
+        unreadChatCount = 0;
+        updateUnreadBadge();
+        renderRoomChatHistory(currentPeerId);
+      }
+    }
+
+    function init80StickerPicker() {
+      sticker80Panel.innerHTML = "";
+      STICKERS_80.slice(0, 80).forEach((emoji) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sticker-80-item";
+        btn.textContent = emoji;
+        btn.title = emoji;
+        btn.addEventListener("click", () => {
+          sendRoomMessage({ text: "", sticker: emoji });
+        });
+        sticker80Panel.appendChild(btn);
+      });
+    }
+
+    function sendRoomMessage({ text = "", sticker = "" }) {
+      const cleanText = String(text || "").trim();
+      const cleanSticker = String(sticker || "").trim();
+      if (!cleanText && !cleanSticker) return;
+
+      const ts = Date.now();
+      const myName = myNameInput.value.trim() || ("ID: " + (registeredUserId || myIdInput.value.trim()));
+      const msgObj = {
+        isMine: true,
+        senderName: myName,
+        text: cleanText,
+        sticker: cleanSticker,
+        timestamp: ts
+      };
+
+      saveRoomMessage(msgObj, currentPeerId);
+      appendChatBubble(msgObj, true);
+
+      if (cleanSticker) {
+        spawnSticker(cleanSticker, "ຂ້ອຍ");
+      }
+
+      if (currentPeerId) {
+        sendSignal({
+          type: "room-chat",
+          toUserId: currentPeerId,
+          senderName: myName,
+          text: cleanText,
+          sticker: cleanSticker,
+          timestamp: ts
+        });
+      }
+    }
+
     function applyCameraVisibility() {
       const camControls = [
         btnToggleCam,
@@ -944,6 +1321,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       audioPlaceholder.classList.toggle("hidden", currentIsVideo || hasRemoteVideo);
       fullscreenCall.classList.add("active");
       startCallTimer();
+      renderRoomChatHistory(currentPeerId);
       if (isCameraEnabled) {
         renderCameraPicker();
         renderRemoteFeedsBar();
@@ -1349,6 +1727,9 @@ const HTML_PAGE = `<!DOCTYPE html>
       stopExtraStreams();
       multiCamEnabled = false;
       btnMultiCam.classList.remove("multi-active");
+      setChatDrawerOpen(false);
+      unreadChatCount = 0;
+      updateUnreadBadge();
 
       if (stickerStage) stickerStage.innerHTML = "";
       callOverlay.classList.remove("active");
@@ -1451,6 +1832,24 @@ const HTML_PAGE = `<!DOCTYPE html>
           }
         } else if (msg.type === "receive-sticker") {
           spawnSticker(msg.sticker, "ID: " + msg.fromUserId);
+        } else if (msg.type === "room-chat") {
+          const incomingObj = {
+            isMine: false,
+            senderName: msg.senderName || ("ID: " + msg.fromUserId),
+            text: msg.text || "",
+            sticker: msg.sticker || "",
+            timestamp: msg.timestamp || Date.now()
+          };
+          saveRoomMessage(incomingObj, msg.fromUserId);
+          if (msg.sticker) {
+            spawnSticker(msg.sticker, incomingObj.senderName);
+          }
+          if (chatDrawerOpen && (!currentPeerId || currentPeerId === msg.fromUserId)) {
+            appendChatBubble(incomingObj, true);
+          } else {
+            unreadChatCount++;
+            updateUnreadBadge();
+          }
         } else if (msg.type === "call-declined") {
           cleanupCall(false);
           setStatus("ປາຍທາງປະຕິເສດສາຍ");
@@ -1472,8 +1871,41 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     initLockedDeviceId();
+    init80StickerPicker();
     applyCameraVisibility();
     connectWebSocket();
+
+    btnOpenRoomChat.addEventListener("click", () => {
+      setChatDrawerOpen(!chatDrawerOpen);
+    });
+
+    btnCloseRoomChat.addEventListener("click", () => {
+      setChatDrawerOpen(false);
+    });
+
+    btnToggle80Stickers.addEventListener("click", () => {
+      sticker80Panel.classList.toggle("open");
+    });
+
+    btnClearRoomChat.addEventListener("click", () => {
+      localStorage.removeItem(getRoomStorageKey(currentPeerId));
+      renderRoomChatHistory(currentPeerId);
+    });
+
+    btnSendRoomChat.addEventListener("click", () => {
+      const val = chatTextInput.value;
+      if (!val.trim()) return;
+      sendRoomMessage({ text: val, sticker: "" });
+      chatTextInput.value = "";
+      chatTextInput.focus();
+    });
+
+    chatTextInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        btnSendRoomChat.click();
+      }
+    });
 
     myNameInput.addEventListener("change", () => {
       const val = myNameInput.value.trim();
