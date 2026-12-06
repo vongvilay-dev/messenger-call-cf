@@ -231,10 +231,13 @@ export class CallSignalingRoom {
       }
 
       case "room-chat": {
-        const targetEntry = this.getTargetEntry(msg.toUserId);
+        const targetId = String(msg.toUserId || "").trim();
+        const targetEntry = this.getTargetEntry(targetId);
         const text = String(msg.text || "").trim();
         const sticker = String(msg.sticker || "").trim();
-        if (targetEntry && targetEntry.socket && (text || sticker)) {
+        if (!text && !sticker) return;
+
+        if (targetEntry && targetEntry.socket && targetEntry.socket.readyState === WebSocket.READY_STATE_OPEN) {
           this.sendToSocket(targetEntry.socket, {
             type: "room-chat",
             fromUserId: senderInfo.userId,
@@ -242,6 +245,13 @@ export class CallSignalingRoom {
             text,
             sticker,
             timestamp: msg.timestamp || Date.now(),
+          });
+        } else {
+          this.sendToSocket(senderWs, {
+            type: "room-chat-status",
+            toUserId: targetId,
+            status: "offline",
+            message: "ບໍ່ສາມາດສົ່ງຫາ ID " + targetId + " (ປາຍທາງບໍ່ໄດ້ອອນລາຍ)",
           });
         }
         break;
@@ -554,7 +564,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       bottom: 104px;
       width: min(370px, calc(100vw - 32px));
       height: min(470px, 64vh);
-      background: rgba(15, 23, 42, 0.94);
+      background: rgba(15, 23, 42, 0.95);
       backdrop-filter: blur(14px);
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 20px;
@@ -623,6 +633,15 @@ const HTML_PAGE = `<!DOCTYPE html>
       color: #f8fafc;
       border: 1px solid rgba(255, 255, 255, 0.08);
       border-bottom-left-radius: 4px;
+    }
+    .chat-msg.notice {
+      align-self: center;
+      max-width: 92%;
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      font-size: 0.78rem;
+      padding: 6px 10px;
     }
     .chat-msg-sticker {
       font-size: 2.3rem;
@@ -1053,9 +1072,19 @@ const HTML_PAGE = `<!DOCTYPE html>
     function sendSignal(data) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(data));
-      } else {
-        setStatus("WebSocket ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່");
+        return true;
       }
+      setStatus("WebSocket ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່");
+      return false;
+    }
+
+    function getActiveChatPeerId() {
+      return String(
+        currentPeerId ||
+        (incomingCallData && incomingCallData.fromUserId) ||
+        targetIdInput.value ||
+        ""
+      ).trim();
     }
 
     function setBusyState(busy) {
@@ -1124,14 +1153,14 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     /* ================= Room Chat + 80 Stickers + Persistent Storage ================= */
-    function getRoomStorageKey(peerId = currentPeerId) {
+    function getRoomStorageKey(peerId = getActiveChatPeerId()) {
       const me = registeredUserId || myIdInput.value.trim() || "me";
-      const other = String(peerId || targetIdInput.value.trim() || "general").trim();
+      const other = String(peerId || "general").trim();
       const pair = [me, other].sort().join("_");
       return STORAGE_CHAT_PREFIX + pair;
     }
 
-    function loadRoomMessages(peerId = currentPeerId) {
+    function loadRoomMessages(peerId = getActiveChatPeerId()) {
       try {
         const raw = localStorage.getItem(getRoomStorageKey(peerId));
         const list = raw ? JSON.parse(raw) : [];
@@ -1141,7 +1170,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
-    function saveRoomMessage(msgObj, peerId = currentPeerId) {
+    function saveRoomMessage(msgObj, peerId = getActiveChatPeerId()) {
       try {
         const key = getRoomStorageKey(peerId);
         const list = loadRoomMessages(peerId);
@@ -1160,6 +1189,15 @@ const HTML_PAGE = `<!DOCTYPE html>
     function appendChatBubble(msgObj, shouldScroll = true) {
       if (!chatMessagesEl || !msgObj) return;
       const item = document.createElement("div");
+
+      if (msgObj.isNotice) {
+        item.className = "chat-msg notice";
+        item.textContent = msgObj.text || "";
+        chatMessagesEl.appendChild(item);
+        if (shouldScroll) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+        return;
+      }
+
       item.className = "chat-msg " + (msgObj.isMine ? "mine" : "theirs");
 
       if (msgObj.sticker) {
@@ -1185,9 +1223,9 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
-    function renderRoomChatHistory(peerId = currentPeerId) {
+    function renderRoomChatHistory(peerId = getActiveChatPeerId()) {
       chatMessagesEl.innerHTML = "";
-      chatRoomTitle.textContent = "ຫ້ອງແຊັດ • " + (peerId ? ("ID " + peerId) : "ລໍຖ້າສາຍ");
+      chatRoomTitle.textContent = "ຫ້ອງແຊັດ • " + (peerId ? ("ID " + peerId) : "ໃສ່ ID ປາຍທາງ");
       const history = loadRoomMessages(peerId);
       history.forEach((m) => appendChatBubble(m, false));
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
@@ -1209,7 +1247,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (chatDrawerOpen) {
         unreadChatCount = 0;
         updateUnreadBadge();
-        renderRoomChatHistory(currentPeerId);
+        renderRoomChatHistory(getActiveChatPeerId());
       }
     }
 
@@ -1233,6 +1271,16 @@ const HTML_PAGE = `<!DOCTYPE html>
       const cleanSticker = String(sticker || "").trim();
       if (!cleanText && !cleanSticker) return;
 
+      const peerId = getActiveChatPeerId();
+      if (!peerId) {
+        appendChatBubble({ isNotice: true, text: "ກະລຸນາໃສ່ ID ປາຍທາງກ່ອນສົ່ງແຊັດ" }, true);
+        return;
+      }
+
+      if (!isRegistered) {
+        registerCurrentId();
+      }
+
       const ts = Date.now();
       const myName = myNameInput.value.trim() || ("ID: " + (registeredUserId || myIdInput.value.trim()));
       const msgObj = {
@@ -1243,22 +1291,24 @@ const HTML_PAGE = `<!DOCTYPE html>
         timestamp: ts
       };
 
-      saveRoomMessage(msgObj, currentPeerId);
+      saveRoomMessage(msgObj, peerId);
       appendChatBubble(msgObj, true);
 
       if (cleanSticker) {
         spawnSticker(cleanSticker, "ຂ້ອຍ");
       }
 
-      if (currentPeerId) {
-        sendSignal({
-          type: "room-chat",
-          toUserId: currentPeerId,
-          senderName: myName,
-          text: cleanText,
-          sticker: cleanSticker,
-          timestamp: ts
-        });
+      const sent = sendSignal({
+        type: "room-chat",
+        toUserId: peerId,
+        senderName: myName,
+        text: cleanText,
+        sticker: cleanSticker,
+        timestamp: ts
+      });
+
+      if (!sent) {
+        appendChatBubble({ isNotice: true, text: "WebSocket ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່ — ກຳລັງເຊື່ອມຕໍ່ໃໝ່" }, true);
       }
     }
 
@@ -1321,7 +1371,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       audioPlaceholder.classList.toggle("hidden", currentIsVideo || hasRemoteVideo);
       fullscreenCall.classList.add("active");
       startCallTimer();
-      renderRoomChatHistory(currentPeerId);
+      renderRoomChatHistory(getActiveChatPeerId());
       if (isCameraEnabled) {
         renderCameraPicker();
         renderRemoteFeedsBar();
@@ -1349,10 +1399,11 @@ const HTML_PAGE = `<!DOCTYPE html>
     function sendSticker(emoji) {
       if (!emoji) return;
       spawnSticker(emoji, "ຂ້ອຍ");
-      if (currentPeerId) {
+      const peerId = getActiveChatPeerId();
+      if (peerId) {
         sendSignal({
           type: "send-sticker",
-          toUserId: currentPeerId,
+          toUserId: peerId,
           sticker: emoji
         });
       }
@@ -1798,6 +1849,7 @@ const HTML_PAGE = `<!DOCTYPE html>
           setBusyState(true);
           incomingCallData = msg;
           currentPeerId = msg.fromUserId;
+          targetIdInput.value = msg.fromUserId;
           callerNameEl.textContent = msg.callerName + " (" + msg.fromUserId + ")";
           callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0).toUpperCase();
           callTypeEl.textContent = (msg.isVideo && isCameraEnabled)
@@ -1833,22 +1885,30 @@ const HTML_PAGE = `<!DOCTYPE html>
         } else if (msg.type === "receive-sticker") {
           spawnSticker(msg.sticker, "ID: " + msg.fromUserId);
         } else if (msg.type === "room-chat") {
+          const fromId = String(msg.fromUserId || "").trim();
+          if (!currentPeerId && fromId) {
+            currentPeerId = fromId;
+          }
           const incomingObj = {
             isMine: false,
-            senderName: msg.senderName || ("ID: " + msg.fromUserId),
+            senderName: msg.senderName || ("ID: " + fromId),
             text: msg.text || "",
             sticker: msg.sticker || "",
             timestamp: msg.timestamp || Date.now()
           };
-          saveRoomMessage(incomingObj, msg.fromUserId);
+          saveRoomMessage(incomingObj, fromId);
           if (msg.sticker) {
             spawnSticker(msg.sticker, incomingObj.senderName);
           }
-          if (chatDrawerOpen && (!currentPeerId || currentPeerId === msg.fromUserId)) {
+          if (chatDrawerOpen && getActiveChatPeerId() === fromId) {
             appendChatBubble(incomingObj, true);
           } else {
             unreadChatCount++;
             updateUnreadBadge();
+          }
+        } else if (msg.type === "room-chat-status") {
+          if (chatDrawerOpen) {
+            appendChatBubble({ isNotice: true, text: msg.message || "ສົ່ງແຊັດບໍ່ສຳເລັດ" }, true);
           }
         } else if (msg.type === "call-declined") {
           cleanupCall(false);
@@ -1888,8 +1948,8 @@ const HTML_PAGE = `<!DOCTYPE html>
     });
 
     btnClearRoomChat.addEventListener("click", () => {
-      localStorage.removeItem(getRoomStorageKey(currentPeerId));
-      renderRoomChatHistory(currentPeerId);
+      localStorage.removeItem(getRoomStorageKey(getActiveChatPeerId()));
+      renderRoomChatHistory(getActiveChatPeerId());
     });
 
     btnSendRoomChat.addEventListener("click", () => {
@@ -1933,6 +1993,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         registerCurrentId();
       }
       try {
+        currentPeerId = toUserId;
         const useVideo = Boolean(isVideo) && isCameraEnabled;
         await setupLocalMedia(useVideo);
         const pc = createPeerConnection(toUserId);
@@ -1995,6 +2056,8 @@ const HTML_PAGE = `<!DOCTYPE html>
       document.title = "Messenger Call";
 
       try {
+        currentPeerId = incomingCallData.fromUserId;
+        targetIdInput.value = incomingCallData.fromUserId;
         const useVideo = Boolean(incomingCallData.isVideo) && isCameraEnabled;
         await setupLocalMedia(useVideo);
         const pc = createPeerConnection(incomingCallData.fromUserId);
