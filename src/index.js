@@ -1,6 +1,6 @@
 export class CallSignalingRoom {
   constructor(state, env) {
-    this.state = state; 
+    this.state = state;
     this.env = env;
     this.clients = new Map();
     this.onlineUsers = new Map();
@@ -98,7 +98,7 @@ export class CallSignalingRoom {
         this.sendToSocket(targetWs, {
           type: "incoming-call",
           fromUserId: senderInfo.userId,
-          callerName: msg.callerName || `ID: ${senderInfo.userId}`,
+          callerName: msg.callerName || ("ID: " + senderInfo.userId),
           isVideo: Boolean(msg.isVideo),
           offer: msg.offer,
         });
@@ -405,7 +405,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function showSystemNotification(title, body) {
       if ("Notification" in window && Notification.permission === "granted") {
-        const noti = new Notification(title, { body, requireInteraction: true });
+        const noti = new Notification(title, { body: body, requireInteraction: true });
         noti.onclick = () => { window.focus(); noti.close(); };
       }
     }
@@ -465,6 +465,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     function connectWebSocket() {
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(protocol + "//" + location.host + "/ws");
+
       ws.onopen = () => {
         setStatus("ເຊື່ອມຕໍ່ WebSocket ແລ້ວ — ກົດ ເຂົ້າລະບົບ ເພື່ອລົງທະບຽນ ID");
       };
@@ -478,7 +479,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         const msg = JSON.parse(event.data);
 
         if (msg.type === "registered") {
-          setStatus(`ເຂົ້າລະບົບສຳເລັດດ້ວຍ ID: ${msg.userId}`);
+          setStatus("ເຂົ້າລະບົບສຳເລັດດ້ວຍ ID: " + msg.userId);
         } else if (msg.type === "online-users") {
           onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + (msg.users.length ? msg.users.join(", ") : "ບໍ່ມີ");
         } else if (msg.type === "call-error") {
@@ -487,14 +488,14 @@ const HTML_PAGE = `<!DOCTYPE html>
         } else if (msg.type === "incoming-call") {
           incomingCallData = msg;
           currentPeerId = msg.fromUserId;
-          callerNameEl.textContent = `${msg.callerName} (${msg.fromUserId})`;
+          callerNameEl.textContent = msg.callerName + " (" + msg.fromUserId + ")";
           callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0);
           callTypeEl.textContent = msg.isVideo ? "ກຳລັງໂທວິດີໂອເຂົ້າ..." : "ກຳລັງໂທສຽງເຂົ້າ...";
           callOverlay.classList.add("active");
-          document.title = `📞 ສາຍເຂົ້າຈາກ ${msg.callerName}!`;
-          setStatus(`ມີສາຍໂທເຂົ້າຈາກ ${msg.callerName}`);
+          document.title = "📞 ສາຍເຂົ້າຈາກ " + msg.callerName + "!";
+          setStatus("ມີສາຍໂທເຂົ້າຈາກ " + msg.callerName);
           startRinging();
-          showSystemNotification(`ສາຍໂທເຂົ້າຈາກ ${msg.callerName}`, callTypeEl.textContent);
+          showSystemNotification("ສາຍໂທເຂົ້າຈາກ " + msg.callerName, callTypeEl.textContent);
         } else if (msg.type === "call-accepted") {
           if (peerConnection) {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
@@ -539,12 +540,12 @@ const HTML_PAGE = `<!DOCTYPE html>
 
         sendSignal({
           type: "call-user",
-          toUserId,
-          callerName: myNameInput.value.trim() || `ID: ${myIdInput.value.trim()}`,
-          isVideo,
-          offer
+          toUserId: toUserId,
+          callerName: myNameInput.value.trim() || ("ID: " + myIdInput.value.trim()),
+          isVideo: isVideo,
+          offer: offer
         });
-        setStatus(`ກຳລັງໂທຫາ ID ${toUserId}...`);
+        setStatus("ກຳລັງໂທຫາ ID " + toUserId + "...");
       } catch (err) {
         setStatus("ເປີດໄມ/ກ້ອງບໍ່ໄດ້: " + err.message);
       }
@@ -573,9 +574,9 @@ const HTML_PAGE = `<!DOCTYPE html>
         sendSignal({
           type: "accept-call",
           toUserId: incomingCallData.fromUserId,
-          answer
+          answer: answer
         });
-        setStatus(`ກຳລັງສົນທະນາກັບ ${incomingCallData.callerName}`);
+        setStatus("ກຳລັງສົນທະນາກັບ " + incomingCallData.callerName);
       } catch (err) {
         setStatus("ຮັບສາຍບໍ່ສຳເລັດ: " + err.message);
       }
