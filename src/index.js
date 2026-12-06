@@ -350,10 +350,10 @@ const HTML_PAGE = `<!DOCTYPE html>
       transform: translateX(-50%);
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 14px;
       background: rgba(15, 23, 42, 0.78);
       backdrop-filter: blur(12px);
-      padding: 14px 22px;
+      padding: 14px 20px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       z-index: 2;
@@ -392,8 +392,17 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
       .bottom-controls {
         bottom: 20px;
-        gap: 12px;
-        padding: 12px 16px;
+        gap: 10px;
+        padding: 12px 14px;
+      }
+      .ctrl-btn {
+        width: 48px;
+        height: 48px;
+        font-size: 1.15rem;
+      }
+      .ctrl-btn.hangup {
+        width: 54px;
+        height: 54px;
       }
     }
 
@@ -470,6 +479,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     <div class="bottom-controls">
       <button class="ctrl-btn" id="btnToggleMic" title="ປິດ/ເປີດໄມ">🎤</button>
       <button class="ctrl-btn" id="btnToggleCam" title="ປິດ/ເປີດກ້ອງ">📷</button>
+      <button class="ctrl-btn" id="btnSwitchCam" title="ສະຫຼັບກ້ອງໜ້າ/ຫຼັງ">🔄</button>
       <button class="ctrl-btn hangup" id="btnHangup" title="ວາງສາຍ">📵</button>
     </div>
   </div>
@@ -496,8 +506,14 @@ const HTML_PAGE = `<!DOCTYPE html>
     const callTimerEl = document.getElementById("callTimer");
     const btnToggleMic = document.getElementById("btnToggleMic");
     const btnToggleCam = document.getElementById("btnToggleCam");
+    const btnSwitchCam = document.getElementById("btnSwitchCam");
 
-    const rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+    const rtcConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    };
 
     let ws = null;
     let peerConnection = null;
@@ -506,12 +522,15 @@ const HTML_PAGE = `<!DOCTYPE html>
     let currentPeerId = null;
     let currentPeerLabel = "";
     let currentIsVideo = true;
+    let pendingCandidates = [];
     let ringTimer = null;
     let callTimerInterval = null;
     let callSeconds = 0;
     let audioCtx = null;
     let micMuted = false;
     let camOff = false;
+    let facingMode = "user";
+    let switchingCam = false;
 
     function setStatus(msg) {
       statusBox.textContent = "ສະຖານະ: " + msg;
@@ -523,6 +542,10 @@ const HTML_PAGE = `<!DOCTYPE html>
       } else {
         setStatus("WebSocket ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່");
       }
+    }
+
+    function updateLocalMirror() {
+      localVideo.style.transform = facingMode === "user" ? "scaleX(-1)" : "scaleX(1)";
     }
 
     function startCallTimer() {
@@ -551,7 +574,8 @@ const HTML_PAGE = `<!DOCTYPE html>
       activePeerTitle.textContent = currentPeerLabel;
       activeAudioName.textContent = currentPeerLabel;
       activePeerInitial.textContent = currentPeerLabel.trim().charAt(0).toUpperCase() || "U";
-      audioPlaceholder.classList.toggle("hidden", currentIsVideo);
+      const hasRemoteVideo = remoteVideo.srcObject && remoteVideo.srcObject.getVideoTracks().length > 0;
+      audioPlaceholder.classList.toggle("hidden", currentIsVideo || hasRemoteVideo);
       fullscreenCall.classList.add("active");
       startCallTimer();
     }
@@ -598,25 +622,97 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
-    async function setupLocalMedia(isVideo) {
+    async function setupLocalMedia(wantVideo) {
       if (localStream) return localStream;
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: Boolean(isVideo)
-      });
+
+      let stream = null;
+      let actualVideo = false;
+      facingMode = "user";
+
+      if (wantVideo) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: { facingMode: { ideal: facingMode } }
+          });
+          actualVideo = true;
+        } catch (camErr) {
+          setStatus("ເປີດກ້ອງບໍ່ໄດ້ (" + camErr.message + ") — ລອງເປີດສະເພາະໄມໂຄຣໂຟນ...");
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          actualVideo = false;
+        }
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        actualVideo = false;
+      }
+
+      localStream = stream;
       localVideo.srcObject = localStream;
+      updateLocalMirror();
+
       micMuted = false;
-      camOff = !isVideo;
+      camOff = !actualVideo;
       btnToggleMic.classList.remove("muted");
       btnToggleMic.textContent = "🎤";
-      btnToggleCam.classList.toggle("muted", !isVideo);
-      btnToggleCam.textContent = isVideo ? "📷" : "🚫";
+      btnToggleCam.classList.toggle("muted", !actualVideo);
+      btnToggleCam.textContent = actualVideo ? "📷" : "🚫";
+
       return localStream;
+    }
+
+    async function switchCamera() {
+      if (switchingCam || !localStream) return;
+      switchingCam = true;
+
+      const nextFacing = facingMode === "user" ? "environment" : "user";
+
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: nextFacing } },
+          audio: false
+        });
+
+        const newVideoTrack = newStream.getVideoTracks()[0];
+        if (!newVideoTrack) {
+          throw new Error("ບໍ່ພົບ video track ໃໝ່");
+        }
+
+        const oldVideoTrack = localStream.getVideoTracks()[0];
+
+        if (peerConnection) {
+          const sender = peerConnection
+            .getSenders()
+            .find((s) => s.track && s.track.kind === "video");
+          if (sender) {
+            await sender.replaceTrack(newVideoTrack);
+          }
+        }
+
+        if (oldVideoTrack) {
+          localStream.removeTrack(oldVideoTrack);
+          oldVideoTrack.stop();
+        }
+        localStream.addTrack(newVideoTrack);
+        localVideo.srcObject = localStream;
+
+        facingMode = nextFacing;
+        camOff = false;
+        btnToggleCam.classList.remove("muted");
+        btnToggleCam.textContent = "📷";
+        updateLocalMirror();
+        setStatus("ສະຫຼັບເປັນ: " + (facingMode === "user" ? "ກ້ອງໜ້າ" : "ກ້ອງຫຼັງ"));
+      } catch (err) {
+        setStatus("ສະຫຼັບກ້ອງບໍ່ໄດ້: " + err.message);
+      } finally {
+        switchingCam = false;
+      }
     }
 
     function createPeerConnection(peerId) {
       if (peerConnection) peerConnection.close();
       currentPeerId = peerId;
+      pendingCandidates = [];
+
       const pc = new RTCPeerConnection(rtcConfig);
 
       if (localStream) {
@@ -624,8 +720,13 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
 
       pc.ontrack = (event) => {
-        remoteVideo.srcObject = event.streams[0];
-        audioPlaceholder.classList.add("hidden");
+        const stream = event.streams && event.streams[0];
+        if (stream) {
+          remoteVideo.srcObject = stream;
+          if (stream.getVideoTracks().length > 0) {
+            audioPlaceholder.classList.add("hidden");
+          }
+        }
       };
 
       pc.onicecandidate = (event) => {
@@ -636,6 +737,16 @@ const HTML_PAGE = `<!DOCTYPE html>
 
       peerConnection = pc;
       return pc;
+    }
+
+    async function flushPendingCandidates() {
+      if (!peerConnection || !peerConnection.remoteDescription) return;
+      while (pendingCandidates.length > 0) {
+        const cand = pendingCandidates.shift();
+        try {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+        } catch (_) {}
+      }
     }
 
     function cleanupCall(notifyPeer = false) {
@@ -652,8 +763,11 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
       localVideo.srcObject = null;
       remoteVideo.srcObject = null;
+      pendingCandidates = [];
       incomingCallData = null;
       currentPeerId = null;
+      facingMode = "user";
+      updateLocalMirror();
     }
 
     function connectWebSocket() {
@@ -693,6 +807,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         } else if (msg.type === "call-accepted") {
           if (peerConnection) {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
+            await flushPendingCandidates();
             openFullScreenCall("ID: " + currentPeerId, currentIsVideo);
             setStatus("ປາຍທາງຮັບສາຍແລ້ວ! ກຳລັງສົນທະນາເຕັມຈໍ");
           }
@@ -703,8 +818,14 @@ const HTML_PAGE = `<!DOCTYPE html>
           cleanupCall(false);
           setStatus("ອີກຝັ່ງວາງສາຍແລ້ວ");
         } else if (msg.type === "ice-candidate") {
-          if (peerConnection && msg.candidate) {
-            await peerConnection.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          if (msg.candidate) {
+            if (peerConnection && peerConnection.remoteDescription) {
+              try {
+                await peerConnection.addIceCandidate(new RTCIceCandidate(msg.candidate));
+              } catch (_) {}
+            } else {
+              pendingCandidates.push(msg.candidate);
+            }
           }
         }
       };
@@ -768,12 +889,17 @@ const HTML_PAGE = `<!DOCTYPE html>
     btnToggleCam.addEventListener("click", () => {
       if (!localStream) return;
       const videoTrack = localStream.getVideoTracks()[0];
-      if (!videoTrack) return;
+      if (!videoTrack) {
+        setStatus("ອຸປະກອນນີ້ບໍ່ມີກ້ອງວິດີໂອ");
+        return;
+      }
       camOff = !camOff;
       videoTrack.enabled = !camOff;
       btnToggleCam.classList.toggle("muted", camOff);
       btnToggleCam.textContent = camOff ? "🚫" : "📷";
     });
+
+    btnSwitchCam.addEventListener("click", switchCamera);
 
     document.getElementById("btnAccept").addEventListener("click", async () => {
       if (!incomingCallData) return;
@@ -785,6 +911,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         await setupLocalMedia(incomingCallData.isVideo);
         const pc = createPeerConnection(incomingCallData.fromUserId);
         await pc.setRemoteDescription(new RTCSessionDescription(incomingCallData.offer));
+        await flushPendingCandidates();
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
 
