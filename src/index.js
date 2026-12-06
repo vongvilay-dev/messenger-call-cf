@@ -16,7 +16,7 @@ export class CallSignalingRoom {
     const [client, server] = Object.values(pair);
 
     server.accept();
-    this.clients.set(server, { socket: server, userId: null });
+    this.clients.set(server, { socket: server, userId: null, deviceType: "desktop" });
 
     server.addEventListener("message", (event) => {
       this.handleMessage(server, event.data);
@@ -25,7 +25,8 @@ export class CallSignalingRoom {
     const cleanup = () => {
       const info = this.clients.get(server);
       if (info && info.userId) {
-        if (this.onlineUsers.get(info.userId) === server) {
+        const entry = this.onlineUsers.get(info.userId);
+        if (entry && entry.socket === server) {
           this.onlineUsers.delete(info.userId);
         }
         this.broadcastOnlineUsers();
@@ -51,10 +52,20 @@ export class CallSignalingRoom {
   }
 
   broadcastOnlineUsers() {
-    const users = Array.from(this.onlineUsers.keys());
+    const users = [];
+    for (const [id, info] of this.onlineUsers.entries()) {
+      if (info.deviceType !== "android") {
+        users.push(id);
+      }
+    }
     for (const { socket } of this.clients.values()) {
       this.sendToSocket(socket, { type: "online-users", users });
     }
+  }
+
+  getTargetSocket(userId) {
+    const entry = this.onlineUsers.get(String(userId || "").trim());
+    return entry ? entry.socket : null;
   }
 
   handleMessage(senderWs, rawData) {
@@ -73,21 +84,32 @@ export class CallSignalingRoom {
         const cleanId = String(msg.userId || "").trim();
         if (!cleanId) return;
 
-        const oldWs = this.onlineUsers.get(cleanId);
-        if (oldWs && oldWs !== senderWs) {
-          try { oldWs.close(1000, "Replaced by new session"); } catch (_) {}
+        const oldEntry = this.onlineUsers.get(cleanId);
+        if (oldEntry && oldEntry.socket && oldEntry.socket !== senderWs) {
+          try { oldEntry.socket.close(1000, "Replaced by new session"); } catch (_) {}
         }
 
+        const cleanDevice = String(msg.deviceType || "desktop").toLowerCase();
         senderInfo.userId = cleanId;
-        this.onlineUsers.set(cleanId, senderWs);
+        senderInfo.deviceType = cleanDevice;
+        this.onlineUsers.set(cleanId, { socket: senderWs, deviceType: cleanDevice });
         this.sendToSocket(senderWs, { type: "registered", userId: cleanId });
         this.broadcastOnlineUsers();
         break;
       }
 
       case "call-user": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
-        if (!targetWs) {
+        if (senderInfo.deviceType === "android") {
+          this.sendToSocket(senderWs, {
+            type: "call-error",
+            message: "ອຸປະກອນນີ້ຖືກຈຳກັດການໂທ",
+          });
+          return;
+        }
+
+        const targetId = String(msg.toUserId || "").trim();
+        const targetEntry = this.onlineUsers.get(targetId);
+        if (!targetEntry || !targetEntry.socket || targetEntry.deviceType === "android") {
           this.sendToSocket(senderWs, {
             type: "call-error",
             message: "ຜູ້ໃຊ້ປາຍທາງບໍ່ໄດ້ອອນລາຍ ຫຼື ບໍ່ພົບ ID",
@@ -95,7 +117,7 @@ export class CallSignalingRoom {
           return;
         }
 
-        this.sendToSocket(targetWs, {
+        this.sendToSocket(targetEntry.socket, {
           type: "incoming-call",
           fromUserId: senderInfo.userId,
           callerName: msg.callerName || ("ID: " + senderInfo.userId),
@@ -106,7 +128,7 @@ export class CallSignalingRoom {
       }
 
       case "accept-call": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs) {
           this.sendToSocket(targetWs, {
             type: "call-accepted",
@@ -118,7 +140,7 @@ export class CallSignalingRoom {
       }
 
       case "decline-call": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs) {
           this.sendToSocket(targetWs, {
             type: "call-declined",
@@ -129,7 +151,7 @@ export class CallSignalingRoom {
       }
 
       case "hangup-call": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs) {
           this.sendToSocket(targetWs, {
             type: "call-ended",
@@ -140,7 +162,7 @@ export class CallSignalingRoom {
       }
 
       case "ice-candidate": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs && msg.candidate) {
           this.sendToSocket(targetWs, {
             type: "ice-candidate",
@@ -152,7 +174,7 @@ export class CallSignalingRoom {
       }
 
       case "renegotiate-offer": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs && msg.offer) {
           this.sendToSocket(targetWs, {
             type: "renegotiate-offer",
@@ -164,7 +186,7 @@ export class CallSignalingRoom {
       }
 
       case "renegotiate-answer": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs && msg.answer) {
           this.sendToSocket(targetWs, {
             type: "renegotiate-answer",
@@ -176,7 +198,7 @@ export class CallSignalingRoom {
       }
 
       case "send-sticker": {
-        const targetWs = this.onlineUsers.get(String(msg.toUserId || "").trim());
+        const targetWs = this.getTargetSocket(msg.toUserId);
         if (targetWs && msg.sticker) {
           this.sendToSocket(targetWs, {
             type: "receive-sticker",
@@ -212,7 +234,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Messenger Call (Auto ID & Sticker)</title>
+  <title>Messenger Call</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -598,7 +620,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <body>
   <div class="panel">
     <h1>Messenger Call</h1>
-    <p class="sub">ຈັບເລກລະຫັດຜູ້ໃຊ້ອັດຕະໂນມັດ + ສົ່ງສະຕິກເກີເວລາໂທ</p>
+    <p class="sub">ຈັບ ID ອັດຕະໂນມັດ + ສະຕິກເກີເວລາໂທ + ເຊື່ອງເຄື່ອງ Android</p>
 
     <div class="row">
       <input id="myIdInput" placeholder="ID ອັດຕະໂນມັດ" />
@@ -686,7 +708,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
   <script>
     // 0 = ເຊື່ອງຟັງຊັນກ້ອງທັງໝົດ, 1 = ເປີດໃຊ້ຟັງຊັນກ້ອງ
-    const CAMERA_MODE = 0;
+    const CAMERA_MODE = 1;
     const isCameraEnabled = CAMERA_MODE === 1;
 
     const STORAGE_ID_KEY = "messenger_call_auto_user_id_v1";
@@ -765,6 +787,13 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
+    function getDeviceType() {
+      const ua = navigator.userAgent || "";
+      if (/android/i.test(ua)) return "android";
+      if (/iphone|ipad|ipod/i.test(ua)) return "ios";
+      return "desktop";
+    }
+
     function generateDeviceNumericId() {
       const rawInfo = [
         navigator.platform || "",
@@ -789,9 +818,10 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     function detectDeviceLabel() {
+      const t = getDeviceType();
+      if (t === "android") return "Android";
+      if (t === "ios") return "iPhone/iPad";
       const ua = navigator.userAgent || "";
-      if (/android/i.test(ua)) return "Android";
-      if (/iphone|ipad|ipod/i.test(ua)) return "iPhone/iPad";
       if (/windows/i.test(ua)) return "Windows";
       if (/macintosh|mac os x/i.test(ua)) return "Mac";
       if (/linux/i.test(ua)) return "Linux";
@@ -1275,7 +1305,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (stickerStage) stickerStage.innerHTML = "";
       callOverlay.classList.remove("active");
       fullscreenCall.classList.remove("active");
-      document.title = "Messenger Call (Auto ID & Sticker)";
+      document.title = "Messenger Call";
 
       if (notifyPeer && currentPeerId) {
         sendSignal({ type: "hangup-call", toUserId: currentPeerId });
@@ -1398,7 +1428,11 @@ const HTML_PAGE = `<!DOCTYPE html>
     document.getElementById("btnRegister").addEventListener("click", () => {
       const id = myIdInput.value.trim();
       if (!id) return;
-      sendSignal({ type: "register", userId: id });
+      sendSignal({
+        type: "register",
+        userId: id,
+        deviceType: getDeviceType()
+      });
     });
 
     document.getElementById("btnNotiPerm").addEventListener("click", async () => {
@@ -1469,7 +1503,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (!incomingCallData) return;
       stopRinging();
       callOverlay.classList.remove("active");
-      document.title = "Messenger Call (Auto ID & Sticker)";
+      document.title = "Messenger Call";
 
       try {
         const useVideo = Boolean(incomingCallData.isVideo) && isCameraEnabled;
