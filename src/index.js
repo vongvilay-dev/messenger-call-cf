@@ -1065,8 +1065,37 @@ const HTML_PAGE = `<!DOCTYPE html>
     let chatDrawerOpen = false;
     let unreadChatCount = 0;
 
+    function stripAndroidText(text = "") {
+      return String(text || "")
+        .replace(/\\bandroid\\b[\\s_-]*\\d*/gi, "")
+        .replace(/\\s{2,}/g, " ")
+        .trim();
+    }
+
+    function cleanAllAndroidInPage() {
+      document.querySelectorAll("input, textarea").forEach((el) => {
+        if (/android/i.test(el.value)) {
+          el.value = stripAndroidText(el.value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const nodesToClean = [];
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.nodeValue && /android/i.test(node.nodeValue)) {
+          nodesToClean.push(node);
+        }
+      }
+      nodesToClean.forEach((textNode) => {
+        textNode.nodeValue = stripAndroidText(textNode.nodeValue);
+      });
+    }
+
     function setStatus(msg) {
-      statusBox.textContent = "ສະຖານະ: " + msg;
+      statusBox.textContent = "ສະຖານະ: " + stripAndroidText(msg);
     }
 
     function sendSignal(data) {
@@ -1125,14 +1154,13 @@ const HTML_PAGE = `<!DOCTYPE html>
       return String(numId);
     }
 
-    function detectDeviceLabel() {
+    function detectDeviceLabel(suffix = "") {
       const ua = navigator.userAgent || "";
-      if (/android/i.test(ua)) return "Android";
-      if (/iphone|ipad|ipod/i.test(ua)) return "iPhone/iPad";
-      if (/windows/i.test(ua)) return "Windows";
-      if (/macintosh|mac os x/i.test(ua)) return "Mac";
-      if (/linux/i.test(ua)) return "Linux";
-      return "Device";
+      if (/iphone|ipad|ipod/i.test(ua)) return ("iPhone/iPad " + suffix).trim();
+      if (/windows/i.test(ua)) return ("Windows " + suffix).trim();
+      if (/macintosh|mac os x/i.test(ua)) return ("Mac " + suffix).trim();
+      if (/linux/i.test(ua) && !/android/i.test(ua)) return ("Linux " + suffix).trim();
+      return ("User " + suffix).trim();
     }
 
     function initLockedDeviceId() {
@@ -1144,11 +1172,11 @@ const HTML_PAGE = `<!DOCTYPE html>
       myIdInput.value = savedId;
       myIdInput.readOnly = true;
 
-      let savedName = localStorage.getItem(STORAGE_NAME_KEY);
+      let savedName = stripAndroidText(localStorage.getItem(STORAGE_NAME_KEY) || "");
       if (!savedName) {
-        savedName = detectDeviceLabel() + " " + savedId.slice(-4);
-        localStorage.setItem(STORAGE_NAME_KEY, savedName);
+        savedName = detectDeviceLabel(savedId.slice(-4));
       }
+      localStorage.setItem(STORAGE_NAME_KEY, savedName);
       myNameInput.value = savedName;
     }
 
@@ -1192,7 +1220,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
       if (msgObj.isNotice) {
         item.className = "chat-msg notice";
-        item.textContent = msgObj.text || "";
+        item.textContent = stripAndroidText(msgObj.text || "");
         chatMessagesEl.appendChild(item);
         if (shouldScroll) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
         return;
@@ -1208,13 +1236,14 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
       if (msgObj.text) {
         const txtSpan = document.createElement("div");
-        txtSpan.textContent = msgObj.text;
+        txtSpan.textContent = stripAndroidText(msgObj.text);
         item.appendChild(txtSpan);
       }
 
+      const senderLabel = stripAndroidText(msgObj.senderName) || "ໝູ່";
       const meta = document.createElement("div");
       meta.className = "chat-msg-meta";
-      meta.textContent = (msgObj.isMine ? "ຂ້ອຍ" : (msgObj.senderName || "ໝູ່")) + " • " + formatTimeShort(msgObj.timestamp);
+      meta.textContent = (msgObj.isMine ? "ຂ້ອຍ" : senderLabel) + " • " + formatTimeShort(msgObj.timestamp);
       item.appendChild(meta);
 
       chatMessagesEl.appendChild(item);
@@ -1267,7 +1296,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     function sendRoomMessage({ text = "", sticker = "" }) {
-      const cleanText = String(text || "").trim();
+      const cleanText = stripAndroidText(String(text || "").trim());
       const cleanSticker = String(sticker || "").trim();
       if (!cleanText && !cleanSticker) return;
 
@@ -1282,7 +1311,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
 
       const ts = Date.now();
-      const myName = myNameInput.value.trim() || ("ID: " + (registeredUserId || myIdInput.value.trim()));
+      const myName = stripAndroidText(myNameInput.value.trim()) || ("ID: " + (registeredUserId || myIdInput.value.trim()));
       const msgObj = {
         isMine: true,
         senderName: myName,
@@ -1362,7 +1391,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function openFullScreenCall(peerLabel, isVideo) {
       setBusyState(true);
-      currentPeerLabel = peerLabel || "ຜູ້ສົນທະນາ";
+      currentPeerLabel = stripAndroidText(peerLabel) || "ຜູ້ສົນທະນາ";
       currentIsVideo = Boolean(isVideo) && isCameraEnabled;
       activePeerTitle.textContent = currentPeerLabel;
       activeAudioName.textContent = currentPeerLabel;
@@ -1387,7 +1416,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       el.style.marginLeft = randomOffset + "px";
       el.textContent = emoji;
       if (fromLabel) {
-        el.title = fromLabel;
+        el.title = stripAndroidText(fromLabel);
       }
       stickerStage.appendChild(el);
 
@@ -1452,7 +1481,10 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function showSystemNotification(title, body) {
       if ("Notification" in window && Notification.permission === "granted") {
-        const noti = new Notification(title, { body: body, requireInteraction: true });
+        const noti = new Notification(stripAndroidText(title), {
+          body: stripAndroidText(body),
+          requireInteraction: true
+        });
         noti.onclick = () => { window.focus(); noti.close(); };
       }
     }
@@ -1850,16 +1882,17 @@ const HTML_PAGE = `<!DOCTYPE html>
           incomingCallData = msg;
           currentPeerId = msg.fromUserId;
           targetIdInput.value = msg.fromUserId;
-          callerNameEl.textContent = msg.callerName + " (" + msg.fromUserId + ")";
-          callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0).toUpperCase();
+          const cleanCaller = stripAndroidText(msg.callerName) || ("ID: " + msg.fromUserId);
+          callerNameEl.textContent = cleanCaller + " (" + msg.fromUserId + ")";
+          callerInitialEl.textContent = cleanCaller.trim().charAt(0).toUpperCase() || "U";
           callTypeEl.textContent = (msg.isVideo && isCameraEnabled)
             ? "ກຳລັງໂທວິດີໂອເຂົ້າ..."
             : "ກຳລັງໂທສຽງເຂົ້າ...";
           callOverlay.classList.add("active");
-          document.title = "📞 ສາຍເຂົ້າຈາກ " + msg.callerName + "!";
-          setStatus("ມີສາຍໂທເຂົ້າຈາກ " + msg.callerName);
+          document.title = "📞 ສາຍເຂົ້າຈາກ " + cleanCaller + "!";
+          setStatus("ມີສາຍໂທເຂົ້າຈາກ " + cleanCaller);
           startRinging();
-          showSystemNotification("ສາຍໂທເຂົ້າຈາກ " + msg.callerName, callTypeEl.textContent);
+          showSystemNotification("ສາຍໂທເຂົ້າຈາກ " + cleanCaller, callTypeEl.textContent);
         } else if (msg.type === "call-accepted") {
           if (peerConnection) {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
@@ -1891,8 +1924,8 @@ const HTML_PAGE = `<!DOCTYPE html>
           }
           const incomingObj = {
             isMine: false,
-            senderName: msg.senderName || ("ID: " + fromId),
-            text: msg.text || "",
+            senderName: stripAndroidText(msg.senderName) || ("ID: " + fromId),
+            text: stripAndroidText(msg.text || ""),
             sticker: msg.sticker || "",
             timestamp: msg.timestamp || Date.now()
           };
@@ -1933,7 +1966,17 @@ const HTML_PAGE = `<!DOCTYPE html>
     initLockedDeviceId();
     init80StickerPicker();
     applyCameraVisibility();
+    cleanAllAndroidInPage();
     connectWebSocket();
+
+    const androidObserver = new MutationObserver(() => {
+      cleanAllAndroidInPage();
+    });
+    androidObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
 
     btnOpenRoomChat.addEventListener("click", () => {
       setChatDrawerOpen(!chatDrawerOpen);
@@ -1968,7 +2011,8 @@ const HTML_PAGE = `<!DOCTYPE html>
     });
 
     myNameInput.addEventListener("change", () => {
-      const val = myNameInput.value.trim();
+      const val = stripAndroidText(myNameInput.value.trim());
+      myNameInput.value = val;
       if (val) localStorage.setItem(STORAGE_NAME_KEY, val);
     });
 
@@ -2001,10 +2045,11 @@ const HTML_PAGE = `<!DOCTYPE html>
         await pc.setLocalDescription(offer);
 
         currentIsVideo = useVideo;
+        const cleanCallerName = stripAndroidText(myNameInput.value.trim()) || ("ID: " + myIdInput.value.trim());
         sendSignal({
           type: "call-user",
           toUserId: toUserId,
-          callerName: myNameInput.value.trim() || ("ID: " + myIdInput.value.trim()),
+          callerName: cleanCallerName,
           isVideo: useVideo,
           offer: offer
         });
@@ -2072,8 +2117,9 @@ const HTML_PAGE = `<!DOCTYPE html>
           answer: answer
         });
 
-        openFullScreenCall(incomingCallData.callerName, useVideo);
-        setStatus("ກຳລັງສົນທະນາກັບ " + incomingCallData.callerName);
+        const cleanCaller = stripAndroidText(incomingCallData.callerName) || ("ID: " + currentPeerId);
+        openFullScreenCall(cleanCaller, useVideo);
+        setStatus("ກຳລັງສົນທະນາກັບ " + cleanCaller);
       } catch (err) {
         cleanupCall(false);
         setStatus("ຮັບສາຍບໍ່ສຳເລັດ: " + err.message);
@@ -2087,48 +2133,6 @@ const HTML_PAGE = `<!DOCTYPE html>
       cleanupCall(false);
       setStatus("ປະຕິເສດສາຍແລ້ວ");
     });
-    function stripAndroidText(text = '') {
-  // ລຶບຄຳວ່າ Android (ບໍ່ສົນໃຈຕົວພິມໃຫຍ່/ນ້ອຍ) ແລະ ຕົວເລກທີ່ຕາມມາຖ້າມີ ເຊັ່ນ "Android 4284"
-  return String(text)
-    .replace(/\bandroid\b[\s_-]*\d*/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
-
-function cleanAllAndroidInPage() {
-  // 1. ລ້າງຄ່າໃນ input / textarea ທັງໝົດ
-  document.querySelectorAll('input, textarea').forEach((el) => {
-    if (/android/i.test(el.value)) {
-      el.value = stripAndroidText(el.value);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  });
-
-  // 2. ລ້າງຂໍ້ຄວາມໃນ element ຕ່າງໆ ທີ່ມີຄຳວ່າ Android
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const nodesToClean = [];
-  let node;
-  while ((node = walker.nextNode())) {
-    if (node.nodeValue && /android/i.test(node.nodeValue)) {
-      nodesToClean.push(node);
-    }
-  }
-  nodesToClean.forEach((textNode) => {
-    textNode.nodeValue = stripAndroidText(textNode.nodeValue);
-  });
-}
-
-// ຣັນທັນທີເມື່ອໂຫຼດໜ້າເວັບ ແລະ ຄອຍກວດເມື່ອມີການປ່ຽນແປງໃນໜ້າ
-window.addEventListener('DOMContentLoaded', cleanAllAndroidInPage);
-const androidObserver = new MutationObserver(() => {
-  cleanAllAndroidInPage();
-});
-androidObserver.observe(document.body, {
-  childList: true,
-  subtree: true,
-  characterData: true
-});
   </script>
 </body>
 </html>`;
