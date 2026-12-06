@@ -464,8 +464,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function connectWebSocket() {
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      ws = new WebSocket(`${protocol}//${location.host}/ws`);
-
+      ws = new WebSocket(protocol + "//" + location.host + "/ws");
       ws.onopen = () => {
         setStatus("ເຊື່ອມຕໍ່ WebSocket ແລ້ວ — ກົດ ເຂົ້າລະບົບ ເພື່ອລົງທະບຽນ ID");
       };
