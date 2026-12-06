@@ -75,7 +75,7 @@ export class CallSignalingRoom {
         const requestedId = String(msg.userId || "").trim();
         if (!requestedId && !senderInfo.userId) return;
 
-        // ຖ້າເຄື່ອງນີ້ເຄີຍລົງທະບຽນ ID ໄວ້ແລ້ວ ໃຫ້ລັອກໃຊ້ ID ເດີມ ບໍ່ໃຫ້ປ່ຽນຕາມລຳພັງໃຈ
+        // 1 ເຄື່ອງ 1 ID ຄົງທີ່ ບໍ່ໃຫ້ປ່ຽນ ID ຕາມລຳພັງໃຈ
         const cleanId = senderInfo.userId || requestedId;
 
         const oldEntry = this.onlineUsers.get(cleanId);
@@ -117,14 +117,6 @@ export class CallSignalingRoom {
           this.sendToSocket(senderWs, {
             type: "call-error",
             message: "ກະລຸນາກົດ ເຂົ້າລະບົບ ກ່ອນໂທ",
-          });
-          return;
-        }
-
-        if (senderInfo.busy) {
-          this.sendToSocket(senderWs, {
-            type: "call-error",
-            message: "ທ່ານກຳລັງລົມສາຍຢູ່",
           });
           return;
         }
@@ -783,7 +775,8 @@ const HTML_PAGE = `<!DOCTYPE html>
     const rtcConfig = {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" }
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" }
       ]
     };
 
@@ -830,6 +823,16 @@ const HTML_PAGE = `<!DOCTYPE html>
     function setBusyState(busy) {
       isBusyInCall = Boolean(busy);
       sendSignal({ type: "set-busy", busy: isBusyInCall });
+    }
+
+    function registerCurrentId() {
+      const id = registeredUserId || myIdInput.value.trim();
+      if (!id) return;
+      sendSignal({
+        type: "register",
+        userId: id,
+        busy: isBusyInCall
+      });
     }
 
     function generateDeviceNumericId() {
@@ -1377,10 +1380,12 @@ const HTML_PAGE = `<!DOCTYPE html>
       ws = new WebSocket(protocol + "//" + location.host + "/ws");
 
       ws.onopen = () => {
-        setStatus("ເຊື່ອມຕໍ່ WebSocket ແລ້ວ — ກົດ ເຂົ້າລະບົບ ເພື່ອລົງທະບຽນ ID");
+        setStatus("ເຊື່ອມຕໍ່ WebSocket ແລ້ວ — ກຳລັງລົງທະບຽນ ID ອັດຕະໂນມັດ...");
+        registerCurrentId();
       };
 
       ws.onclose = () => {
+        isRegistered = false;
         setStatus("WebSocket ຕັດການເຊື່ອມຕໍ່ — ກຳລັງເຊື່ອມຕໍ່ໃໝ່...");
         setTimeout(connectWebSocket, 1500);
       };
@@ -1476,13 +1481,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     });
 
     document.getElementById("btnRegister").addEventListener("click", () => {
-      const id = registeredUserId || myIdInput.value.trim();
-      if (!id) return;
-      sendSignal({
-        type: "register",
-        userId: id,
-        busy: isBusyInCall
-      });
+      registerCurrentId();
     });
 
     document.getElementById("btnNotiPerm").addEventListener("click", async () => {
@@ -1498,8 +1497,10 @@ const HTML_PAGE = `<!DOCTYPE html>
         setStatus("ທ່ານກຳລັງລົມສາຍຢູ່");
         return;
       }
+      if (!isRegistered) {
+        registerCurrentId();
+      }
       try {
-        setBusyState(true);
         const useVideo = Boolean(isVideo) && isCameraEnabled;
         await setupLocalMedia(useVideo);
         const pc = createPeerConnection(toUserId);
