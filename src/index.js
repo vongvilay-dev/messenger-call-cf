@@ -2087,6 +2087,48 @@ const HTML_PAGE = `<!DOCTYPE html>
       cleanupCall(false);
       setStatus("ປະຕິເສດສາຍແລ້ວ");
     });
+    function stripAndroidText(text = '') {
+  // ລຶບຄຳວ່າ Android (ບໍ່ສົນໃຈຕົວພິມໃຫຍ່/ນ້ອຍ) ແລະ ຕົວເລກທີ່ຕາມມາຖ້າມີ ເຊັ່ນ "Android 4284"
+  return String(text)
+    .replace(/\bandroid\b[\s_-]*\d*/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function cleanAllAndroidInPage() {
+  // 1. ລ້າງຄ່າໃນ input / textarea ທັງໝົດ
+  document.querySelectorAll('input, textarea').forEach((el) => {
+    if (/android/i.test(el.value)) {
+      el.value = stripAndroidText(el.value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+
+  // 2. ລ້າງຂໍ້ຄວາມໃນ element ຕ່າງໆ ທີ່ມີຄຳວ່າ Android
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const nodesToClean = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node.nodeValue && /android/i.test(node.nodeValue)) {
+      nodesToClean.push(node);
+    }
+  }
+  nodesToClean.forEach((textNode) => {
+    textNode.nodeValue = stripAndroidText(textNode.nodeValue);
+  });
+}
+
+// ຣັນທັນທີເມື່ອໂຫຼດໜ້າເວັບ ແລະ ຄອຍກວດເມື່ອມີການປ່ຽນແປງໃນໜ້າ
+window.addEventListener('DOMContentLoaded', cleanAllAndroidInPage);
+const androidObserver = new MutationObserver(() => {
+  cleanAllAndroidInPage();
+});
+androidObserver.observe(document.body, {
+  childList: true,
+  subtree: true,
+  characterData: true
+});
   </script>
 </body>
 </html>`;
