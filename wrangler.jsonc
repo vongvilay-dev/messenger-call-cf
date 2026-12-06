@@ -1,1 +1,22 @@
 
+{
+  "name": "messenger-call-socketio",
+  "main": "src/index.js",
+  "compatibility_date": "2026-04-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CALL_SIGNALING",
+        "class_name": "CallSignalingRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "CallSignalingRoom"
+      ]
+    }
+  ]
+}
