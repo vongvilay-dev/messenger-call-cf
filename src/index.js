@@ -16,7 +16,7 @@ export class CallSignalingRoom {
     const [client, server] = Object.values(pair);
 
     server.accept();
-    this.clients.set(server, { socket: server, userId: null });
+    this.clients.set(server, { socket: server, userId: null, busy: false });
 
     server.addEventListener("message", (event) => {
       this.handleMessage(server, event.data);
@@ -25,7 +25,8 @@ export class CallSignalingRoom {
     const cleanup = () => {
       const info = this.clients.get(server);
       if (info && info.userId) {
-        if (this.onlineUsers.get(info.userId) === server) {
+        const currentEntry = this.onlineUsers.get(info.userId);
+        if (currentEntry && currentEntry.socket === server) {
           this.onlineUsers.delete(info.userId);
         }
       }
@@ -54,7 +55,7 @@ export class CallSignalingRoom {
     this.sendToSocket(ws, { type: "online-users", users: [userId] });
   }
 
-  getTargetSocket(userId) {
+  getTargetEntry(userId) {
     return this.onlineUsers.get(String(userId || "").trim()) || null;
   }
 
@@ -71,24 +72,65 @@ export class CallSignalingRoom {
 
     switch (msg.type) {
       case "register": {
-        const cleanId = String(msg.userId || "").trim();
-        if (!cleanId) return;
+        const requestedId = String(msg.userId || "").trim();
+        if (!requestedId && !senderInfo.userId) return;
 
-        const oldWs = this.onlineUsers.get(cleanId);
-        if (oldWs && oldWs !== senderWs) {
-          try { oldWs.close(1000, "Replaced by new session"); } catch (_) {}
+        // ຖ້າເຄື່ອງນີ້ເຄີຍລົງທະບຽນ ID ໄວ້ແລ້ວ ໃຫ້ລັອກໃຊ້ ID ເດີມ ບໍ່ໃຫ້ປ່ຽນຕາມລຳພັງໃຈ
+        const cleanId = senderInfo.userId || requestedId;
+
+        const oldEntry = this.onlineUsers.get(cleanId);
+        if (oldEntry && oldEntry.socket && oldEntry.socket !== senderWs) {
+          try { oldEntry.socket.close(1000, "Replaced by new session"); } catch (_) {}
         }
 
         senderInfo.userId = cleanId;
-        this.onlineUsers.set(cleanId, senderWs);
-        this.sendToSocket(senderWs, { type: "registered", userId: cleanId });
+        const entry = {
+          socket: senderWs,
+          busy: Boolean(msg.busy ?? senderInfo.busy),
+        };
+        senderInfo.busy = entry.busy;
+        this.onlineUsers.set(cleanId, entry);
+
+        this.sendToSocket(senderWs, {
+          type: "registered",
+          userId: cleanId,
+          locked: true,
+        });
         this.sendSelfOnlineUser(senderWs, cleanId);
         break;
       }
 
+      case "set-busy": {
+        const isBusy = Boolean(msg.busy);
+        senderInfo.busy = isBusy;
+        if (senderInfo.userId) {
+          const entry = this.onlineUsers.get(senderInfo.userId);
+          if (entry && entry.socket === senderWs) {
+            entry.busy = isBusy;
+          }
+        }
+        break;
+      }
+
       case "call-user": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (!targetWs) {
+        if (!senderInfo.userId) {
+          this.sendToSocket(senderWs, {
+            type: "call-error",
+            message: "ກະລຸນາກົດ ເຂົ້າລະບົບ ກ່ອນໂທ",
+          });
+          return;
+        }
+
+        if (senderInfo.busy) {
+          this.sendToSocket(senderWs, {
+            type: "call-error",
+            message: "ທ່ານກຳລັງລົມສາຍຢູ່",
+          });
+          return;
+        }
+
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (!targetEntry || !targetEntry.socket) {
           this.sendToSocket(senderWs, {
             type: "call-error",
             message: "ຜູ້ໃຊ້ປາຍທາງບໍ່ໄດ້ອອນລາຍ ຫຼື ບໍ່ພົບ ID",
@@ -96,7 +138,15 @@ export class CallSignalingRoom {
           return;
         }
 
-        this.sendToSocket(targetWs, {
+        if (targetEntry.busy) {
+          this.sendToSocket(senderWs, {
+            type: "call-error",
+            message: "ສາຍນີ້ຍັງບໍ່ຫວ່າງ",
+          });
+          return;
+        }
+
+        this.sendToSocket(targetEntry.socket, {
           type: "incoming-call",
           fromUserId: senderInfo.userId,
           callerName: msg.callerName || ("ID: " + senderInfo.userId),
@@ -107,9 +157,9 @@ export class CallSignalingRoom {
       }
 
       case "accept-call": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket) {
+          this.sendToSocket(targetEntry.socket, {
             type: "call-accepted",
             fromUserId: senderInfo.userId,
             answer: msg.answer,
@@ -119,9 +169,9 @@ export class CallSignalingRoom {
       }
 
       case "decline-call": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket) {
+          this.sendToSocket(targetEntry.socket, {
             type: "call-declined",
             fromUserId: senderInfo.userId,
           });
@@ -130,9 +180,9 @@ export class CallSignalingRoom {
       }
 
       case "hangup-call": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket) {
+          this.sendToSocket(targetEntry.socket, {
             type: "call-ended",
             fromUserId: senderInfo.userId,
           });
@@ -141,9 +191,9 @@ export class CallSignalingRoom {
       }
 
       case "ice-candidate": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs && msg.candidate) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket && msg.candidate) {
+          this.sendToSocket(targetEntry.socket, {
             type: "ice-candidate",
             fromUserId: senderInfo.userId,
             candidate: msg.candidate,
@@ -153,9 +203,9 @@ export class CallSignalingRoom {
       }
 
       case "renegotiate-offer": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs && msg.offer) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket && msg.offer) {
+          this.sendToSocket(targetEntry.socket, {
             type: "renegotiate-offer",
             fromUserId: senderInfo.userId,
             offer: msg.offer,
@@ -165,9 +215,9 @@ export class CallSignalingRoom {
       }
 
       case "renegotiate-answer": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs && msg.answer) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket && msg.answer) {
+          this.sendToSocket(targetEntry.socket, {
             type: "renegotiate-answer",
             fromUserId: senderInfo.userId,
             answer: msg.answer,
@@ -177,9 +227,9 @@ export class CallSignalingRoom {
       }
 
       case "send-sticker": {
-        const targetWs = this.getTargetSocket(msg.toUserId);
-        if (targetWs && msg.sticker) {
-          this.sendToSocket(targetWs, {
+        const targetEntry = this.getTargetEntry(msg.toUserId);
+        if (targetEntry && targetEntry.socket && msg.sticker) {
+          this.sendToSocket(targetEntry.socket, {
             type: "receive-sticker",
             fromUserId: senderInfo.userId,
             sticker: msg.sticker,
@@ -245,6 +295,11 @@ const HTML_PAGE = `<!DOCTYPE html>
       flex: 1; min-width: 130px; padding: 11px 14px;
       border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.14);
       background: #0f172a; color: var(--text); font-size: 0.92rem;
+    }
+    input[readonly] {
+      opacity: 0.8;
+      cursor: not-allowed;
+      border-color: rgba(148, 163, 184, 0.25);
     }
     button {
       border: none; border-radius: 10px; padding: 11px 15px;
@@ -599,12 +654,11 @@ const HTML_PAGE = `<!DOCTYPE html>
 <body>
   <div class="panel">
     <h1>Messenger Call</h1>
-    <p class="sub">1 ເຄື່ອງກົດເຂົ້າລະບົບ ສະແດງຜູ້ອອນລາຍຢູສເຊີດຽວ + ສະຕິກເກີເວລາໂທ</p>
+    <p class="sub">1 ເຄື່ອງ 1 ID ຄົງທີ່ + ແຈ້ງສາຍບໍ່ຫວ່າງເວລາລົມສາຍ</p>
 
     <div class="row">
-      <input id="myIdInput" placeholder="ID ອັດຕະໂນມັດ" />
+      <input id="myIdInput" placeholder="ID ຂອງເຄື່ອງ" readonly />
       <input id="myNameInput" placeholder="ຊື່ສະແດງ" />
-      <button class="btn-gray" id="btnNewId" type="button" title="ສ້າງ ID ໃໝ່">🔄</button>
       <button class="btn-primary" id="btnRegister" type="button">ເຂົ້າລະບົບ</button>
     </div>
 
@@ -693,7 +747,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     // ເຊື່ອງທັງ camera 1 ແລະ camera 0 ໃນແຖບເລືອກກ້ອງ
     const HIDDEN_CAMERA_NAMES = ["camera 1", "camera 0"];
 
-    const STORAGE_ID_KEY = "messenger_call_auto_user_id_v1";
+    const STORAGE_ID_KEY = "messenger_call_locked_device_id_v1";
     const STORAGE_NAME_KEY = "messenger_call_auto_user_name_v1";
 
     const myIdInput = document.getElementById("myIdInput");
@@ -736,6 +790,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     let ws = null;
     let isRegistered = false;
     let registeredUserId = null;
+    let isBusyInCall = false;
 
     let peerConnection = null;
     let localStream = null;
@@ -772,6 +827,11 @@ const HTML_PAGE = `<!DOCTYPE html>
       }
     }
 
+    function setBusyState(busy) {
+      isBusyInCall = Boolean(busy);
+      sendSignal({ type: "set-busy", busy: isBusyInCall });
+    }
+
     function generateDeviceNumericId() {
       const rawInfo = [
         navigator.platform || "",
@@ -805,20 +865,17 @@ const HTML_PAGE = `<!DOCTYPE html>
       return "Device";
     }
 
-    function initAutoUserId(forceNew = false) {
+    function initLockedDeviceId() {
       let savedId = localStorage.getItem(STORAGE_ID_KEY);
-      if (!savedId || forceNew) {
+      if (!savedId) {
         savedId = generateDeviceNumericId();
-        if (forceNew) {
-          const randSuffix = Math.floor(10 + Math.random() * 89);
-          savedId = String(Number(savedId) + randSuffix).slice(0, 8);
-        }
         localStorage.setItem(STORAGE_ID_KEY, savedId);
       }
       myIdInput.value = savedId;
+      myIdInput.readOnly = true;
 
       let savedName = localStorage.getItem(STORAGE_NAME_KEY);
-      if (!savedName || forceNew) {
+      if (!savedName) {
         savedName = detectDeviceLabel() + " " + savedId.slice(-4);
         localStorage.setItem(STORAGE_NAME_KEY, savedName);
       }
@@ -874,6 +931,7 @@ const HTML_PAGE = `<!DOCTYPE html>
     }
 
     function openFullScreenCall(peerLabel, isVideo) {
+      setBusyState(true);
       currentPeerLabel = peerLabel || "ຜູ້ສົນທະນາ";
       currentIsVideo = Boolean(isVideo) && isCameraEnabled;
       activePeerTitle.textContent = currentPeerLabel;
@@ -1311,6 +1369,7 @@ const HTML_PAGE = `<!DOCTYPE html>
       currentDeviceId = null;
       facingMode = "user";
       updateLocalMirror();
+      setBusyState(false);
     }
 
     function connectWebSocket() {
@@ -1332,21 +1391,25 @@ const HTML_PAGE = `<!DOCTYPE html>
         if (msg.type === "registered") {
           isRegistered = true;
           registeredUserId = msg.userId;
+          myIdInput.value = msg.userId;
+          localStorage.setItem(STORAGE_ID_KEY, msg.userId);
           onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + msg.userId;
-          setStatus("ເຂົ້າລະບົບສຳເລັດດ້ວຍ ID: " + msg.userId);
+          setStatus("ເຂົ້າລະບົບສຳເລັດດ້ວຍ ID: " + msg.userId + " (ລັອກ ID ຄົງທີ່)");
         } else if (msg.type === "online-users") {
           if (!isRegistered || !registeredUserId) {
             onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: ຍັງບໍ່ໄດ້ເຂົ້າລະບົບ";
           } else {
-            const selfOnly = Array.isArray(msg.users) && msg.users.includes(registeredUserId)
-              ? [registeredUserId]
-              : [registeredUserId];
-            onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + selfOnly.join(", ");
+            onlineListEl.textContent = "ຜູ້ໃຊ້ອອນລາຍ: " + registeredUserId;
           }
         } else if (msg.type === "call-error") {
           cleanupCall(false);
           setStatus(msg.message);
         } else if (msg.type === "incoming-call") {
+          if (isBusyInCall) {
+            sendSignal({ type: "decline-call", toUserId: msg.fromUserId });
+            return;
+          }
+          setBusyState(true);
           incomingCallData = msg;
           currentPeerId = msg.fromUserId;
           callerNameEl.textContent = msg.callerName + " (" + msg.fromUserId + ")";
@@ -1403,31 +1466,22 @@ const HTML_PAGE = `<!DOCTYPE html>
       };
     }
 
-    initAutoUserId(false);
+    initLockedDeviceId();
     applyCameraVisibility();
     connectWebSocket();
-
-    myIdInput.addEventListener("change", () => {
-      const val = myIdInput.value.trim();
-      if (val) localStorage.setItem(STORAGE_ID_KEY, val);
-    });
 
     myNameInput.addEventListener("change", () => {
       const val = myNameInput.value.trim();
       if (val) localStorage.setItem(STORAGE_NAME_KEY, val);
     });
 
-    document.getElementById("btnNewId").addEventListener("click", () => {
-      initAutoUserId(true);
-      setStatus("ສ້າງ ID ໃໝ່ແລ້ວ: " + myIdInput.value + " — ກົດ ເຂົ້າລະບົບ ເພື່ອອັບເດດ");
-    });
-
     document.getElementById("btnRegister").addEventListener("click", () => {
-      const id = myIdInput.value.trim();
+      const id = registeredUserId || myIdInput.value.trim();
       if (!id) return;
       sendSignal({
         type: "register",
-        userId: id
+        userId: id,
+        busy: isBusyInCall
       });
     });
 
@@ -1440,7 +1494,12 @@ const HTML_PAGE = `<!DOCTYPE html>
     async function startOutgoingCall(isVideo) {
       const toUserId = targetIdInput.value.trim();
       if (!toUserId) return alert("ກະລຸນາໃສ່ ID ປາຍທາງ");
+      if (isBusyInCall) {
+        setStatus("ທ່ານກຳລັງລົມສາຍຢູ່");
+        return;
+      }
       try {
+        setBusyState(true);
         const useVideo = Boolean(isVideo) && isCameraEnabled;
         await setupLocalMedia(useVideo);
         const pc = createPeerConnection(toUserId);
@@ -1457,6 +1516,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         });
         setStatus("ກຳລັງໂທຫາ ID " + toUserId + "...");
       } catch (err) {
+        cleanupCall(false);
         setStatus("ເປີດໄມ/ກ້ອງບໍ່ໄດ້: " + err.message);
       }
     }
@@ -1519,6 +1579,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         openFullScreenCall(incomingCallData.callerName, useVideo);
         setStatus("ກຳລັງສົນທະນາກັບ " + incomingCallData.callerName);
       } catch (err) {
+        cleanupCall(false);
         setStatus("ຮັບສາຍບໍ່ສຳເລັດ: " + err.message);
       }
     });
