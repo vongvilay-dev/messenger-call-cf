@@ -176,7 +176,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Messenger Call (Cloudflare Durable Objects)</title>
+  <title>Messenger Call (Full Screen)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -223,24 +223,12 @@ const HTML_PAGE = `<!DOCTYPE html>
       background: rgba(15, 23, 42, 0.75); font-size: 0.85rem;
       color: #e2e8f0; line-height: 1.5;
     }
-    .video-grid {
-      display: none; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px;
-    }
-    .video-grid.active { display: grid; }
-    .video-card {
-      position: relative; background: #000; border-radius: 12px;
-      overflow: hidden; aspect-ratio: 4 / 3;
-    }
-    .video-card span {
-      position: absolute; bottom: 8px; left: 8px;
-      background: rgba(0, 0, 0, 0.65); padding: 2px 8px;
-      border-radius: 6px; font-size: 0.75rem;
-    }
-    video { width: 100%; height: 100%; object-fit: cover; }
+
+    /* Incoming Call Modal */
     .call-overlay {
-      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.85);
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.86);
       backdrop-filter: blur(10px); display: none;
-      align-items: center; justify-content: center; z-index: 9999; padding: 20px;
+      align-items: center; justify-content: center; z-index: 9998; padding: 20px;
     }
     .call-overlay.active { display: flex; }
     .call-card {
@@ -269,6 +257,146 @@ const HTML_PAGE = `<!DOCTYPE html>
       display: flex; align-items: center; justify-content: center;
       font-size: 1.35rem; color: #fff; margin: 0 auto 6px;
     }
+
+    /* Full-Screen Active Call View */
+    .fullscreen-call {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #020617;
+      display: none;
+      z-index: 9999;
+      overflow: hidden;
+    }
+    .fullscreen-call.active {
+      display: block;
+    }
+    #remoteVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #020617;
+    }
+    .audio-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, #1e293b, #020617);
+      gap: 14px;
+      pointer-events: none;
+    }
+    .audio-placeholder.hidden {
+      display: none;
+    }
+    .big-avatar {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #0084ff, #38bdf8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: #fff;
+      box-shadow: 0 12px 35px rgba(0, 132, 255, 0.35);
+    }
+    .pip-card {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      width: 145px;
+      height: 205px;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #0f172a;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+      z-index: 2;
+    }
+    #localVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    .top-info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      padding: 10px 16px;
+      border-radius: 14px;
+      z-index: 2;
+    }
+    .peer-title {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .call-timer {
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+    .bottom-controls {
+      position: absolute;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      padding: 14px 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      z-index: 2;
+    }
+    .ctrl-btn {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      color: #fff;
+      background: rgba(51, 65, 85, 0.9);
+    }
+    .ctrl-btn.muted {
+      background: #f59e0b;
+      color: #0f172a;
+    }
+    .ctrl-btn.hangup {
+      background: var(--decline);
+      width: 60px;
+      height: 60px;
+    }
+
+    @media (max-width: 600px) {
+      .pip-card {
+        width: 110px;
+        height: 155px;
+        top: 14px;
+        right: 14px;
+      }
+      .top-info {
+        top: 14px;
+        left: 14px;
+      }
+      .bottom-controls {
+        bottom: 20px;
+        gap: 12px;
+        padding: 12px 16px;
+      }
+    }
+
     @keyframes pulseRing {
       0% { transform: scale(0.95); opacity: 0.9; }
       100% { transform: scale(1.28); opacity: 0; }
@@ -277,8 +405,8 @@ const HTML_PAGE = `<!DOCTYPE html>
 </head>
 <body>
   <div class="panel">
-    <h1>Messenger Call (Cloudflare Workers)</h1>
-    <p class="sub">ໃຊ້ WebSocket + Durable Objects + WebRTC</p>
+    <h1>Messenger Call (Full-Screen Video)</h1>
+    <p class="sub">ເວລາຮັບສາຍຈະເປີດໜ້າສົນທະນາເຕັມຈໍ — ເຫັນໜ້າໝູ່ເຕັມຈໍ ແລະ ໜ້າເຮົາຢູ່ມຸມຈໍ</p>
 
     <div class="row">
       <input id="myIdInput" placeholder="ID ຂອງຂ້ອຍ (ເຊັ່ນ 1001)" value="1001" />
@@ -290,7 +418,6 @@ const HTML_PAGE = `<!DOCTYPE html>
       <input id="targetIdInput" placeholder="ID ປາຍທາງ (ເຊັ່ນ 1002)" value="1002" />
       <button class="btn-green" id="btnCallAudio">📞 ໂທສຽງ</button>
       <button class="btn-primary" id="btnCallVideo">🎥 ໂທວິດີໂອ</button>
-      <button class="btn-red" id="btnHangup">ວາງສາຍ</button>
     </div>
 
     <div class="row">
@@ -299,19 +426,9 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     <div class="box" id="onlineList">ຜູ້ໃຊ້ອອນລາຍ: ກຳລັງເຊື່ອມຕໍ່ WebSocket...</div>
     <div class="box" id="statusBox">ສະຖານະ: ກຳລັງເຊື່ອມຕໍ່ /ws</div>
-
-    <div class="video-grid" id="videoGrid">
-      <div class="video-card">
-        <video id="localVideo" autoplay muted playsinline></video>
-        <span>ກ້ອງຂອງເຮົາ</span>
-      </div>
-      <div class="video-card">
-        <video id="remoteVideo" autoplay playsinline></video>
-        <span>ຝັ່ງປາຍທາງ</span>
-      </div>
-    </div>
   </div>
 
+  <!-- Incoming Call Modal -->
   <div class="call-overlay" id="callOverlay">
     <div class="call-card">
       <div class="avatar-wrap">
@@ -332,19 +449,53 @@ const HTML_PAGE = `<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Full-Screen Active Call Screen -->
+  <div class="fullscreen-call" id="fullscreenCall">
+    <video id="remoteVideo" autoplay playsinline></video>
+
+    <div class="audio-placeholder" id="audioPlaceholder">
+      <div class="big-avatar" id="activePeerInitial">U</div>
+      <div id="activeAudioName" style="font-size:1.2rem;font-weight:700;">ກຳລັງສົນທະນາ...</div>
+    </div>
+
+    <div class="top-info">
+      <div class="peer-title" id="activePeerTitle">ກຳລັງສົນທະນາ</div>
+      <div class="call-timer" id="callTimer">00:00</div>
+    </div>
+
+    <div class="pip-card" id="pipCard">
+      <video id="localVideo" autoplay muted playsinline></video>
+    </div>
+
+    <div class="bottom-controls">
+      <button class="ctrl-btn" id="btnToggleMic" title="ປິດ/ເປີດໄມ">🎤</button>
+      <button class="ctrl-btn" id="btnToggleCam" title="ປິດ/ເປີດກ້ອງ">📷</button>
+      <button class="ctrl-btn hangup" id="btnHangup" title="ວາງສາຍ">📵</button>
+    </div>
+  </div>
+
   <script>
     const myIdInput = document.getElementById("myIdInput");
     const myNameInput = document.getElementById("myNameInput");
     const targetIdInput = document.getElementById("targetIdInput");
     const onlineListEl = document.getElementById("onlineList");
     const statusBox = document.getElementById("statusBox");
+
     const callOverlay = document.getElementById("callOverlay");
     const callerNameEl = document.getElementById("callerName");
     const callerInitialEl = document.getElementById("callerInitial");
     const callTypeEl = document.getElementById("callType");
-    const videoGrid = document.getElementById("videoGrid");
+
+    const fullscreenCall = document.getElementById("fullscreenCall");
     const localVideo = document.getElementById("localVideo");
     const remoteVideo = document.getElementById("remoteVideo");
+    const audioPlaceholder = document.getElementById("audioPlaceholder");
+    const activePeerInitial = document.getElementById("activePeerInitial");
+    const activeAudioName = document.getElementById("activeAudioName");
+    const activePeerTitle = document.getElementById("activePeerTitle");
+    const callTimerEl = document.getElementById("callTimer");
+    const btnToggleMic = document.getElementById("btnToggleMic");
+    const btnToggleCam = document.getElementById("btnToggleCam");
 
     const rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
 
@@ -353,8 +504,14 @@ const HTML_PAGE = `<!DOCTYPE html>
     let localStream = null;
     let incomingCallData = null;
     let currentPeerId = null;
+    let currentPeerLabel = "";
+    let currentIsVideo = true;
     let ringTimer = null;
+    let callTimerInterval = null;
+    let callSeconds = 0;
     let audioCtx = null;
+    let micMuted = false;
+    let camOff = false;
 
     function setStatus(msg) {
       statusBox.textContent = "ສະຖານະ: " + msg;
@@ -366,6 +523,37 @@ const HTML_PAGE = `<!DOCTYPE html>
       } else {
         setStatus("WebSocket ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່");
       }
+    }
+
+    function startCallTimer() {
+      stopCallTimer();
+      callSeconds = 0;
+      callTimerEl.textContent = "00:00";
+      callTimerInterval = setInterval(() => {
+        callSeconds++;
+        const mins = String(Math.floor(callSeconds / 60)).padStart(2, "0");
+        const secs = String(callSeconds % 60).padStart(2, "0");
+        callTimerEl.textContent = mins + ":" + secs;
+      }, 1000);
+    }
+
+    function stopCallTimer() {
+      if (callTimerInterval) {
+        clearInterval(callTimerInterval);
+        callTimerInterval = null;
+      }
+      callTimerEl.textContent = "00:00";
+    }
+
+    function openFullScreenCall(peerLabel, isVideo) {
+      currentPeerLabel = peerLabel || "ຜູ້ສົນທະນາ";
+      currentIsVideo = Boolean(isVideo);
+      activePeerTitle.textContent = currentPeerLabel;
+      activeAudioName.textContent = currentPeerLabel;
+      activePeerInitial.textContent = currentPeerLabel.trim().charAt(0).toUpperCase() || "U";
+      audioPlaceholder.classList.toggle("hidden", currentIsVideo);
+      fullscreenCall.classList.add("active");
+      startCallTimer();
     }
 
     function playRingToneOnce() {
@@ -417,7 +605,12 @@ const HTML_PAGE = `<!DOCTYPE html>
         video: Boolean(isVideo)
       });
       localVideo.srcObject = localStream;
-      videoGrid.classList.add("active");
+      micMuted = false;
+      camOff = !isVideo;
+      btnToggleMic.classList.remove("muted");
+      btnToggleMic.textContent = "🎤";
+      btnToggleCam.classList.toggle("muted", !isVideo);
+      btnToggleCam.textContent = isVideo ? "📷" : "🚫";
       return localStream;
     }
 
@@ -432,7 +625,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 
       pc.ontrack = (event) => {
         remoteVideo.srcObject = event.streams[0];
-        videoGrid.classList.add("active");
+        audioPlaceholder.classList.add("hidden");
       };
 
       pc.onicecandidate = (event) => {
@@ -447,8 +640,10 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     function cleanupCall(notifyPeer = false) {
       stopRinging();
+      stopCallTimer();
       callOverlay.classList.remove("active");
-      document.title = "Messenger Call (Cloudflare Durable Objects)";
+      fullscreenCall.classList.remove("active");
+      document.title = "Messenger Call (Full Screen)";
 
       if (notifyPeer && currentPeerId) {
         sendSignal({ type: "hangup-call", toUserId: currentPeerId });
@@ -457,7 +652,6 @@ const HTML_PAGE = `<!DOCTYPE html>
       if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
       localVideo.srcObject = null;
       remoteVideo.srcObject = null;
-      videoGrid.classList.remove("active");
       incomingCallData = null;
       currentPeerId = null;
     }
@@ -489,7 +683,7 @@ const HTML_PAGE = `<!DOCTYPE html>
           incomingCallData = msg;
           currentPeerId = msg.fromUserId;
           callerNameEl.textContent = msg.callerName + " (" + msg.fromUserId + ")";
-          callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0);
+          callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0).toUpperCase();
           callTypeEl.textContent = msg.isVideo ? "ກຳລັງໂທວິດີໂອເຂົ້າ..." : "ກຳລັງໂທສຽງເຂົ້າ...";
           callOverlay.classList.add("active");
           document.title = "📞 ສາຍເຂົ້າຈາກ " + msg.callerName + "!";
@@ -499,7 +693,8 @@ const HTML_PAGE = `<!DOCTYPE html>
         } else if (msg.type === "call-accepted") {
           if (peerConnection) {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
-            setStatus("ປາຍທາງຮັບສາຍແລ້ວ! ກຳລັງສົນທະນາ");
+            openFullScreenCall("ID: " + currentPeerId, currentIsVideo);
+            setStatus("ປາຍທາງຮັບສາຍແລ້ວ! ກຳລັງສົນທະນາເຕັມຈໍ");
           }
         } else if (msg.type === "call-declined") {
           cleanupCall(false);
@@ -538,6 +733,7 @@ const HTML_PAGE = `<!DOCTYPE html>
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
 
+        currentIsVideo = isVideo;
         sendSignal({
           type: "call-user",
           toUserId: toUserId,
@@ -553,16 +749,37 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     document.getElementById("btnCallAudio").addEventListener("click", () => startOutgoingCall(false));
     document.getElementById("btnCallVideo").addEventListener("click", () => startOutgoingCall(true));
+
     document.getElementById("btnHangup").addEventListener("click", () => {
       cleanupCall(true);
       setStatus("ວາງສາຍແລ້ວ");
+    });
+
+    btnToggleMic.addEventListener("click", () => {
+      if (!localStream) return;
+      const audioTrack = localStream.getAudioTracks()[0];
+      if (!audioTrack) return;
+      micMuted = !micMuted;
+      audioTrack.enabled = !micMuted;
+      btnToggleMic.classList.toggle("muted", micMuted);
+      btnToggleMic.textContent = micMuted ? "🔇" : "🎤";
+    });
+
+    btnToggleCam.addEventListener("click", () => {
+      if (!localStream) return;
+      const videoTrack = localStream.getVideoTracks()[0];
+      if (!videoTrack) return;
+      camOff = !camOff;
+      videoTrack.enabled = !camOff;
+      btnToggleCam.classList.toggle("muted", camOff);
+      btnToggleCam.textContent = camOff ? "🚫" : "📷";
     });
 
     document.getElementById("btnAccept").addEventListener("click", async () => {
       if (!incomingCallData) return;
       stopRinging();
       callOverlay.classList.remove("active");
-      document.title = "Messenger Call (Cloudflare Durable Objects)";
+      document.title = "Messenger Call (Full Screen)";
 
       try {
         await setupLocalMedia(incomingCallData.isVideo);
@@ -576,7 +793,9 @@ const HTML_PAGE = `<!DOCTYPE html>
           toUserId: incomingCallData.fromUserId,
           answer: answer
         });
-        setStatus("ກຳລັງສົນທະນາກັບ " + incomingCallData.callerName);
+
+        openFullScreenCall(incomingCallData.callerName, incomingCallData.isVideo);
+        setStatus("ກຳລັງສົນທະນາເຕັມຈໍກັບ " + incomingCallData.callerName);
       } catch (err) {
         setStatus("ຮັບສາຍບໍ່ສຳເລັດ: " + err.message);
       }
