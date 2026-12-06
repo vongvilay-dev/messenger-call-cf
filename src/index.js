@@ -1064,34 +1064,37 @@ const HTML_PAGE = `<!DOCTYPE html>
 
     let chatDrawerOpen = false;
     let unreadChatCount = 0;
+    let isCleaningAndroid = false;
 
     function stripAndroidText(text = "") {
+      const reAndroid = new RegExp("\\bandroid\\b[\\s_-]*\\d*", "gi");
+      const reSpaces = new RegExp("\\s{2,}", "g");
       return String(text || "")
-        .replace(/\\bandroid\\b[\\s_-]*\\d*/gi, "")
-        .replace(/\\s{2,}/g, " ")
+        .replace(reAndroid, "")
+        .replace(reSpaces, " ")
         .trim();
     }
 
     function cleanAllAndroidInPage() {
-      document.querySelectorAll("input, textarea").forEach((el) => {
-        if (/android/i.test(el.value)) {
-          el.value = stripAndroidText(el.value);
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-        }
-      });
+      if (isCleaningAndroid || !document.body) return;
+      isCleaningAndroid = true;
+      try {
+        document.querySelectorAll("input, textarea").forEach((el) => {
+          if (typeof el.value === "string" && /android/i.test(el.value)) {
+            el.value = stripAndroidText(el.value);
+          }
+        });
 
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      const nodesToClean = [];
-      let node;
-      while ((node = walker.nextNode())) {
-        if (node.nodeValue && /android/i.test(node.nodeValue)) {
-          nodesToClean.push(node);
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          if (node.nodeValue && /android/i.test(node.nodeValue)) {
+            node.nodeValue = stripAndroidText(node.nodeValue);
+          }
         }
+      } finally {
+        isCleaningAndroid = false;
       }
-      nodesToClean.forEach((textNode) => {
-        textNode.nodeValue = stripAndroidText(textNode.nodeValue);
-      });
     }
 
     function setStatus(msg) {
@@ -1969,14 +1972,15 @@ const HTML_PAGE = `<!DOCTYPE html>
     cleanAllAndroidInPage();
     connectWebSocket();
 
-    const androidObserver = new MutationObserver(() => {
-      cleanAllAndroidInPage();
-    });
-    androidObserver.observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true
-    });
+    if (document.body) {
+      const androidObserver = new MutationObserver(() => {
+        cleanAllAndroidInPage();
+      });
+      androidObserver.observe(document.body, {
+        childList: true,
+        subtree: true
+      });
+    }
 
     btnOpenRoomChat.addEventListener("click", () => {
       setChatDrawerOpen(!chatDrawerOpen);
