@@ -1,11 +1,8 @@
-
 export class CallSignalingRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    // Map<string, { socket: WebSocket, userId: string | null }>
     this.clients = new Map();
-    // Map<string, WebSocket>
     this.onlineUsers = new Map();
   }
 
@@ -76,7 +73,6 @@ export class CallSignalingRoom {
         const cleanId = String(msg.userId || "").trim();
         if (!cleanId) return;
 
-        // ຖ້າ ID ນີ້ເຄີຍເຊື່ອມຕໍ່ຢູ່ ໃຫ້ປິດ socket ເກົ່າ
         const oldWs = this.onlineUsers.get(cleanId);
         if (oldWs && oldWs !== senderWs) {
           try { oldWs.close(1000, "Replaced by new session"); } catch (_) {}
@@ -496,10 +492,10 @@ const HTML_PAGE = `<!DOCTYPE html>
           callerInitialEl.textContent = (msg.callerName || "U").trim().charAt(0);
           callTypeEl.textContent = msg.isVideo ? "ກຳລັງໂທວິດີໂອເຂົ້າ..." : "ກຳລັງໂທສຽງເຂົ້າ...";
           callOverlay.classList.add("active");
-          document.title = \`📞 ສາຍເຂົ້າຈາກ \${msg.callerName}!\`;
-          setStatus(\`ມີສາຍໂທເຂົ້າຈາກ \${msg.callerName}\`);
+          document.title = `📞 ສາຍເຂົ້າຈາກ ${msg.callerName}!`;
+          setStatus(`ມີສາຍໂທເຂົ້າຈາກ ${msg.callerName}`);
           startRinging();
-          showSystemNotification(\`ສາຍໂທເຂົ້າຈາກ \${msg.callerName}\`, callTypeEl.textContent);
+          showSystemNotification(`ສາຍໂທເຂົ້າຈາກ ${msg.callerName}`, callTypeEl.textContent);
         } else if (msg.type === "call-accepted") {
           if (peerConnection) {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(msg.answer));
@@ -545,11 +541,11 @@ const HTML_PAGE = `<!DOCTYPE html>
         sendSignal({
           type: "call-user",
           toUserId,
-          callerName: myNameInput.value.trim() || \`ID: \${myIdInput.value.trim()}\`,
+          callerName: myNameInput.value.trim() || `ID: ${myIdInput.value.trim()}`,
           isVideo,
           offer
         });
-        setStatus(\`ກຳລັງໂທຫາ ID \${toUserId}...\`);
+        setStatus(`ກຳລັງໂທຫາ ID ${toUserId}...`);
       } catch (err) {
         setStatus("ເປີດໄມ/ກ້ອງບໍ່ໄດ້: " + err.message);
       }
@@ -580,7 +576,7 @@ const HTML_PAGE = `<!DOCTYPE html>
           toUserId: incomingCallData.fromUserId,
           answer
         });
-        setStatus(\`ກຳລັງສົນທະນາກັບ \${incomingCallData.callerName}\`);
+        setStatus(`ກຳລັງສົນທະນາກັບ ${incomingCallData.callerName}`);
       } catch (err) {
         setStatus("ຮັບສາຍບໍ່ສຳເລັດ: " + err.message);
       }
